@@ -19,6 +19,8 @@ export class Attempt {
   actions: Action[] = $state.raw([]);
   undos = $state(0);
   lastEvent: AttemptEvent | null = $state.raw(null);
+  /** The squares the hero crossed on the last tap-to-travel walk, start included */
+  walk: number[] | null = $state.raw(null);
   current: GameState = $derived(this.states[this.states.length - 1]);
   solved = $derived(isSolved(this.current));
   canUndo = $derived(this.states.length > 1);
@@ -32,6 +34,7 @@ export class Attempt {
 
   /** Steps the hero along an unflipped direction */
   move(direction: Direction): void {
+    this.walk = null;
     this.perform([direction]);
   }
 
@@ -42,7 +45,10 @@ export class Attempt {
       this.lastEvent = { type: "unreachable" };
       return;
     }
-    if (path.length > 0) this.perform(path);
+    if (path.length === 0) return;
+    const before = this.current;
+    this.perform(path);
+    this.walk = this.walkedSquares(before, path);
   }
 
   undo(): void {
@@ -51,6 +57,7 @@ export class Attempt {
     this.actions = this.actions.slice(0, -1);
     this.undos += 1;
     this.lastEvent = null;
+    this.walk = null;
     this.save();
   }
 
@@ -59,6 +66,7 @@ export class Attempt {
     this.actions = [];
     this.undos = 0;
     this.lastEvent = null;
+    this.walk = null;
     this.save();
   }
 
@@ -80,6 +88,16 @@ export class Attempt {
       this.lastEvent = result.event;
     }
     return next;
+  }
+
+  private walkedSquares(start: GameState, path: Action): number[] {
+    const squares = [start.player];
+    let state = start;
+    for (const direction of path) {
+      state = step(this.level, state, direction).state;
+      squares.push(state.player);
+    }
+    return squares;
   }
 
   private replay(actions: Action[], undos: number): void {

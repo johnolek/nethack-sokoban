@@ -1,16 +1,18 @@
 <script lang="ts">
   import { IconArrowBackUp, IconFlipHorizontal, IconFlipVertical, IconRefresh } from "@tabler/icons-svelte-runes";
+  import { Tween } from "svelte/motion";
   import { fade } from "svelte/transition";
   import Board from "./components/Board.svelte";
   import DirectionPad from "./components/DirectionPad.svelte";
   import { Attempt, type AttemptEvent } from "./game/attempt.svelte";
-  import { boulderCount, DIRECTIONS, hasBoulder, step, type Direction } from "./game/engine";
+  import { boulderCount, DIRECTIONS, hasBoulder, step, type Direction, type GameState } from "./game/engine";
   import { cellIndex, countOpenTraps, LEVELS, type Level } from "./game/level";
   import { levelDirection, parseRoute, routeHash, type Flip } from "./game/orientation";
   import { loadDrawing, saveDrawing, type Drawing } from "./game/storage";
 
   const RESTART_CONFIRM_MS = 3000;
   const FADE_MS = 150;
+  const WALK_STEP_MS = 45;
 
   const KEY_DIRECTIONS: Record<string, Direction> = {
     ArrowLeft: "h",
@@ -62,6 +64,27 @@
   let nextLevel = $derived(LEVELS[LEVELS.indexOf(level) + 1]);
   let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let fadeMs = reducedMotion ? 0 : FADE_MS;
+
+  // Steps along the last tap-to-travel walk, counted in squares
+  const walkProgress = new Tween(0);
+  let shownState = $derived(walkingState(attempt, walkProgress.current));
+
+  $effect(() => {
+    const walk = attempt.walk;
+    if (!walk) return;
+    const squares = walk.length - 1;
+    walkProgress.set(0, { duration: 0 });
+    walkProgress.set(squares, { duration: reducedMotion ? 0 : squares * WALK_STEP_MS });
+  });
+
+  /** The hero partway along the last walk, until the walk has played out */
+  function walkingState(attempt: Attempt, progress: number): GameState {
+    const walk = attempt.walk;
+    if (!walk) return attempt.current;
+    const square = Math.floor(progress);
+    if (square >= walk.length - 1) return attempt.current;
+    return { ...attempt.current, player: walk[square] };
+  }
 
   function messageFor(event: AttemptEvent | null): string | null {
     if (!event) return null;
@@ -198,7 +221,7 @@
   </div>
 
   <div class="play">
-    <Board {level} state={attempt.current} {flip} {drawing} ontap={tapSquare} />
+    <Board {level} state={shownState} {flip} {drawing} ontap={tapSquare} />
   </div>
 
   <div class="controls">
