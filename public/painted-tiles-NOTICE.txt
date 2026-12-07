@@ -1,0 +1,7 @@
+painted-tiles.png holds twelve 64x64 tiles cut on 2026-12-06 from tiles64.png,
+the "Painted" tile sheet used by nethack.app.
+
+Copyright (c) 2026 Kevin Tam (glorat, https://github.com/glorat)
+
+Derived from the NetHack tiles and distributed under the NetHack General
+Public License (license.txt).
