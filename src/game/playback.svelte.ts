@@ -1,6 +1,7 @@
 import { Tween } from "svelte/motion";
 import { DIRECTION_STEPS, initialState, rollFrames, step, type GameState } from "./engine";
 import { cellIndex, cellX, cellY, type Level } from "./level";
+import { lettersAfterPush, topLetters, type BoulderLetters } from "./letters";
 import type { SolutionStep } from "./solution";
 
 export const PLAYBACK_SPEEDS = [0.5, 1, 2, 4];
@@ -13,6 +14,10 @@ export class SolutionPlayback {
   readonly states: GameState[];
   /** The boards to animate for each push: the walk to the boulder, then any roll */
   readonly frames: GameState[][];
+  /** Each board's boulder letters, from none to all pushes */
+  readonly letters: Map<number, string>[];
+  /** The letter of the boulder each push moves */
+  readonly movedLetters: (string | null)[];
   pushesShown = $state(0);
   playing = $state(false);
   speed = $state(1);
@@ -24,9 +29,12 @@ export class SolutionPlayback {
   // Each Play starts a new session. A loop from an earlier session stops.
   private playSession = 0;
 
-  constructor(level: Level, steps: SolutionStep[]) {
+  constructor(level: Level, steps: SolutionStep[], startLetters: BoulderLetters) {
     const states = [initialState(level)];
     const frames: GameState[][] = [];
+    let letters = startLetters;
+    const shownLetters = [topLetters(letters)];
+    const movedLetters: (string | null)[] = [];
     for (const solutionStep of steps) {
       const pushFrames = [states[states.length - 1]];
       for (const direction of solutionStep.walk) {
@@ -34,16 +42,21 @@ export class SolutionPlayback {
       }
       const standing = pushFrames[pushFrames.length - 1];
       const result = step(level, standing, solutionStep.push);
+      const move = DIRECTION_STEPS[solutionStep.push];
+      const boulderStart = cellIndex(level, cellX(level, standing.player) + move.dx, cellY(level, standing.player) + move.dy);
       if (result.event.type === "pushed" && result.event.rollPath.length > 0) {
-        const move = DIRECTION_STEPS[solutionStep.push];
-        const boulderStart = cellIndex(level, cellX(level, standing.player) + move.dx, cellY(level, standing.player) + move.dy);
         pushFrames.push(...rollFrames(standing, result.state, boulderStart, result.event.rollPath));
       }
+      movedLetters.push(topLetters(letters).get(boulderStart) ?? null);
+      letters = lettersAfterPush(letters, standing, result.state, boulderStart);
+      shownLetters.push(topLetters(letters));
       frames.push(pushFrames);
       states.push(result.state);
     }
     this.states = states;
     this.frames = frames;
+    this.letters = shownLetters;
+    this.movedLetters = movedLetters;
   }
 
   get pushCount(): number {
@@ -62,6 +75,21 @@ export class SolutionPlayback {
     const frame = Math.floor(this.progress.current);
     if (frame < pushFrames.length) return pushFrames[frame];
     return this.states[this.pushesShown + 1];
+  }
+
+  /** Letters for the board as drawn; mid-roll, the moving boulder keeps its letter */
+  get shownLetters(): Map<number, string> {
+    const before = this.letters[this.pushesShown];
+    if (!this.animating) return before;
+    const shown = this.shownState;
+    if (shown === this.states[this.pushesShown + 1]) return this.letters[this.pushesShown + 1];
+    const moved = this.movedLetters[this.pushesShown];
+    const result = new Map<number, string>();
+    for (const [cell] of shown.boulders) {
+      const letter = before.get(cell) ?? moved;
+      if (letter) result.set(cell, letter);
+    }
+    return result;
   }
 
   async forward(): Promise<void> {

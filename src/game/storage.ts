@@ -39,6 +39,7 @@ const DRAWING_KEY = "sokoban.drawing";
 const RUN_KEY = "sokoban.run";
 const ROLE_KEY = "sokoban.role";
 const ZOOM_KEY = "sokoban.zoom";
+const LETTERS_KEY = "sokoban.letters";
 const SEX_KEY = "sokoban.sex";
 
 function attemptKey(levelId: string): string {
@@ -93,6 +94,15 @@ export function loadZoom(): boolean {
 
 export function saveZoom(zoom: boolean): void {
   localStorage.setItem(ZOOM_KEY, zoom ? "on" : "off");
+}
+
+/** On unless turned off, since the wiki's notes name boulders by letter */
+export function loadLetters(): boolean {
+  return localStorage.getItem(LETTERS_KEY) !== "off";
+}
+
+export function saveLetters(letters: boolean): void {
+  localStorage.setItem(LETTERS_KEY, letters ? "on" : "off");
 }
 
 export function loadRole(): Role {

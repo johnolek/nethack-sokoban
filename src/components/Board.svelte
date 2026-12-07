@@ -24,9 +24,11 @@
     canZoom?: boolean;
     /** An unflipped square to outline, such as the boulder a hint names */
     highlight?: number | null;
+    /** Letters to draw on boulders, by unflipped square */
+    letters?: Map<number, string> | null;
   }
 
-  let { level, gameState, flip, drawing, role, sex, ontap, zoom, canZoom = $bindable(false), highlight = null }: Props = $props();
+  let { level, gameState, flip, drawing, role, sex, ontap, zoom, canZoom = $bindable(false), highlight = null, letters = null }: Props = $props();
 
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -133,6 +135,11 @@
     return ASCII[square.object ?? square.ground];
   }
 
+  function letterOn(square: Square): string | null {
+    if (square.object !== "boulder" || !letters) return null;
+    return letters.get(square.y * columns + square.x) ?? null;
+  }
+
   function handleClick(event: MouseEvent): void {
     const square = (event.target as HTMLElement).closest<HTMLElement>("[data-x]");
     if (square) ontap(Number(square.dataset.x), Number(square.dataset.y));
@@ -157,11 +164,12 @@
     {#each squares as square (`${square.x},${square.y}`)}
       {#if drawing === "ascii"}
         {@const ascii = asciiOf(square)}
+        {@const letter = letterOn(square)}
         <span
-          class="square {ascii.color}"
+          class="square {letter ? 'lettered' : ascii.color}"
           class:highlighted={square.y * columns + square.x === highlight}
           data-x={square.x}
-          data-y={square.y}>{ascii.symbol}</span
+          data-y={square.y}>{letter ?? ascii.symbol}</span
         >
       {:else}
         <span
@@ -170,7 +178,11 @@
           data-x={square.x}
           data-y={square.y}
           style={tileBackground(square)}
-        ></span>
+        >
+          {#if letterOn(square)}
+            <span class="tile-letter">{letterOn(square)}</span>
+          {/if}
+        </span>
       {/if}
     {/each}
   </div>
@@ -217,6 +229,26 @@
     display: grid;
     place-items: center;
     overflow: hidden;
+  }
+
+  .lettered {
+    color: #f4d35e;
+    font-weight: bold;
+  }
+
+  .tile-letter {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: calc(var(--cell-width) * 0.55);
+    font-weight: 800;
+    color: #fff;
+    text-shadow:
+      0 0 2px #000,
+      0 0 3px #000;
+    pointer-events: none;
   }
 
   .highlighted {

@@ -27,6 +27,8 @@
   import { PLAYBACK_SPEEDS, SolutionPlayback } from "./game/playback.svelte";
   import { Run } from "./game/run.svelte";
   import { solutionChoices, type SolutionChoice } from "./game/choices";
+  import { wikiLetters } from "./game/letters";
+  import { SOLUTIONS } from "./game/solution";
   import { firstHopelessState, isHopeless } from "./game/hopeless";
   import { loadRecords, saveRecords, withLevelSolve, withRunFinished } from "./game/records";
   import { hintLevel, knownHint, knownPushes, lastKnownState, type KnownPush } from "./game/hint";
@@ -39,12 +41,14 @@
     loadRun,
     loadSex,
     loadZoom,
+    loadLetters,
     saveAttempt,
     saveDrawing,
     saveRole,
     saveRun,
     saveSex,
     saveZoom,
+    saveLetters,
     type Drawing,
     type Role,
     type Sex,
@@ -111,7 +115,10 @@
   let solutionChoiceId = $state("wiki");
   let choices = $derived(showingSolution && !activeRun ? solutionChoices(practiceLevel) : []);
   let choice = $derived(choices.find((candidate) => candidate.id === solutionChoiceId) ?? choices[0] ?? null);
-  let playback = $derived(choice ? new SolutionPlayback(practiceLevel, choice.steps) : null);
+  let playback = $derived(
+    choice ? new SolutionPlayback(practiceLevel, choice.steps, wikiLetters(practiceLevel, SOLUTIONS[practiceLevel.id])) : null,
+  );
+  let showLetters = $state(loadLetters());
 
   let drawing: Drawing = $state(loadDrawing());
   let zoom = $state(loadZoom());
@@ -286,6 +293,11 @@
       if (activeRun) activeRun.travel(target, Date.now());
       else attempt.travel(target);
     });
+  }
+
+  function toggleLetters(): void {
+    showLetters = !showLetters;
+    saveLetters(showLetters);
   }
 
   function toggleZoom(): void {
@@ -622,6 +634,7 @@
       {zoom}
       bind:canZoom
       highlight={playback ? null : (shownHint?.boulder ?? null)}
+      letters={playback && showLetters ? playback.shownLetters : null}
     />
   </div>
 
@@ -655,6 +668,7 @@
             <IconPlayerTrackNext size={20} />
           </button>
         </div>
+        <button type="button" class="action" aria-pressed={showLetters} onclick={toggleLetters}>Letters</button>
         {#if choice}
           <button type="button" class="action" onclick={() => playFromHere(playback, choice)}>Play from here</button>
         {/if}

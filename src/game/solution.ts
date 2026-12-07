@@ -76,7 +76,7 @@ function walkBehind(level: Level, state: GameState, boulder: number, push: Direc
 }
 
 /** Where the pushed boulder ended up, or null when it plugged a hole or pit */
-function boulderMovedTo(before: GameState, after: GameState, from: number): number | null {
+export function boulderMovedTo(before: GameState, after: GameState, from: number): number | null {
   for (const [cell, count] of after.boulders) {
     const countBefore = cell === from ? (before.boulders.get(cell) ?? 0) - 1 : (before.boulders.get(cell) ?? 0);
     if (count > countBefore) return cell;
