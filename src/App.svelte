@@ -507,7 +507,7 @@
     </p>
   {/if}
 
-  <div class="message" aria-live="polite">
+  <div class="message" class:summary-shown={activeRun?.finished} aria-live="polite">
     {#if playback && choice}
       <p>
         {#if choice.url}
@@ -854,10 +854,18 @@
     color: var(--warning);
   }
 
+  /* A fixed height, so a message appearing never resizes the board. Longer text scrolls. */
   .message {
-    min-height: 1.5rem;
+    height: calc(3 * 1.35em);
+    line-height: 1.35;
+    overflow-y: auto;
     font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace;
     font-size: 0.9rem;
+  }
+
+  /* The finished run's summary needs room, and nothing is left to play */
+  .message.summary-shown {
+    height: auto;
   }
 
   .message p {
