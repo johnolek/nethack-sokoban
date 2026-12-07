@@ -15,11 +15,9 @@
     ontap: (x: number, y: number) => void;
     /** The direction swiped, as seen on screen */
     onswipe: (direction: Direction) => void;
-    maxTilePx?: number;
-    maxAsciiCellPx?: number;
   }
 
-  let { level, state, flip, drawing, ontap, onswipe, maxTilePx = 48, maxAsciiCellPx = 26 }: Props = $props();
+  let { level, state, flip, drawing, ontap, onswipe }: Props = $props();
 
   // The order of the squares in painted-tiles.png
   const TILE_ORDER: Glyph[] = [
@@ -56,6 +54,8 @@
   // Terminal character cells are about 0.6 as wide as they are tall
   const ASCII_CELL_ASPECT = 0.6;
   const SWIPE_MIN_PX = 24;
+  const MAX_TILE_PX = 48;
+  const MAX_ASCII_CELL_WIDTH_PX = 26;
 
   interface Square {
     x: number;
@@ -67,7 +67,7 @@
   let columns = $derived(levelWidth(level));
   let rows = $derived(levelHeight(level));
   let cellAspect = $derived(drawing === "ascii" ? ASCII_CELL_ASPECT : 1);
-  let maxCellWidthPx = $derived(drawing === "ascii" ? maxAsciiCellPx : maxTilePx);
+  let maxCellWidthPx = $derived(drawing === "ascii" ? MAX_ASCII_CELL_WIDTH_PX : MAX_TILE_PX);
 
   let squares: Square[] = $derived(screenSquares(level, state, flip));
 
