@@ -4,38 +4,23 @@
   import { groundGlyph, objectGlyph, type Glyph } from "../game/glyph";
   import { levelHeight, levelWidth, type Level } from "../game/level";
   import { flipX, flipY, type Flip } from "../game/orientation";
-  import { ROLES, type Drawing, type Role } from "../game/storage";
+  import type { Drawing, Role, Sex } from "../game/storage";
+  import { glyphTile, TILE_COUNT, tilePosition } from "../game/tiles";
 
   interface Props {
     level: Level;
     state: GameState;
     flip: Flip;
     drawing: Drawing;
-    /** Picks the hero's tile */
+    /** Picks the hero's tile, with sex */
     role: Role;
+    sex: Sex;
     /** Unflipped coordinates of the square tapped */
     ontap: (x: number, y: number) => void;
   }
 
-  let { level, state, flip, drawing, role, ontap }: Props = $props();
+  let { level, state, flip, drawing, role, sex, ontap }: Props = $props();
 
-  // The order of the squares in painted-tiles.png. The role tiles come after these.
-  const TILE_ORDER: Glyph[] = [
-    "floor",
-    "verticalWall",
-    "horizontalWall",
-    "verticalDoor",
-    "horizontalDoor",
-    "upStairs",
-    "downStairs",
-    "boulder",
-    "rollingBoulderTrap",
-    "pit",
-    "hole",
-    "verticalOpenDoor",
-    "horizontalOpenDoor",
-  ];
-  const TILE_COUNT = TILE_ORDER.length + ROLES.length;
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
     stone: { symbol: " ", color: "gray" },
@@ -86,16 +71,12 @@
     return result;
   }
 
-  function tilePosition(glyph: Glyph): string {
-    const index = glyph === "hero" ? TILE_ORDER.length + ROLES.indexOf(role) : TILE_ORDER.indexOf(glyph);
-    return `${(index / (TILE_COUNT - 1)) * 100}% 0`;
-  }
 
   function tileBackground(square: Square): string {
     if (square.ground === "stone") return "";
     const layers = [square.object, square.ground].filter((glyph): glyph is Glyph => glyph !== null);
     const images = layers.map(() => `url(${tilesUrl})`).join(", ");
-    const positions = layers.map(tilePosition).join(", ");
+    const positions = layers.map((glyph) => tilePosition(glyphTile(glyph, role, sex))).join(", ");
     return `background-image: ${images}; background-position: ${positions}`;
   }
 

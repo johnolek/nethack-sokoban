@@ -30,10 +30,13 @@ export const ROLES = [
 
 export type Role = (typeof ROLES)[number];
 
+export type Sex = "male" | "female";
+
 const ATTEMPT_KEY_PREFIX = "sokoban.attempt.";
 const DRAWING_KEY = "sokoban.drawing";
 const RUN_KEY = "sokoban.run";
 const ROLE_KEY = "sokoban.role";
+const SEX_KEY = "sokoban.sex";
 
 function attemptKey(levelId: string): string {
   return `${ATTEMPT_KEY_PREFIX}${levelId}`;
@@ -87,6 +90,14 @@ export function loadRole(): Role {
 
 export function saveRole(role: Role): void {
   localStorage.setItem(ROLE_KEY, role);
+}
+
+export function loadSex(): Sex {
+  return localStorage.getItem(SEX_KEY) === "female" ? "female" : "male";
+}
+
+export function saveSex(sex: Sex): void {
+  localStorage.setItem(SEX_KEY, sex);
 }
 
 export function loadRun(): SavedRun | null {

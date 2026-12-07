@@ -15,6 +15,7 @@
   import { fade } from "svelte/transition";
   import Board from "./components/Board.svelte";
   import DirectionPad from "./components/DirectionPad.svelte";
+  import RolePicker from "./components/RolePicker.svelte";
   import { Attempt, type AttemptEvent } from "./game/attempt.svelte";
   import { FLOOR_COUNT } from "./game/deal";
   import { boulderCount, DIRECTIONS, hasBoulder, step, type Direction, type GameState } from "./game/engine";
@@ -28,32 +29,19 @@
     loadDrawing,
     loadRole,
     loadRun,
-    ROLES,
+    loadSex,
     saveAttempt,
     saveDrawing,
     saveRole,
     saveRun,
+    saveSex,
     type Drawing,
     type Role,
+    type Sex,
   } from "./game/storage";
 
   const RUN_HASH = "#run";
 
-  const ROLE_NAMES: Record<Role, string> = {
-    archeologist: "Archeologist",
-    barbarian: "Barbarian",
-    caveDweller: "Cave Dweller",
-    healer: "Healer",
-    knight: "Knight",
-    monk: "Monk",
-    cleric: "Cleric",
-    ranger: "Ranger",
-    rogue: "Rogue",
-    samurai: "Samurai",
-    tourist: "Tourist",
-    valkyrie: "Valkyrie",
-    wizard: "Wizard",
-  };
   const CONFIRM_MS = 3000;
   const FADE_MS = 150;
   const FRAME_MS = 45;
@@ -107,6 +95,7 @@
 
   let drawing: Drawing = $state(loadDrawing());
   let role: Role = $state(loadRole());
+  let sex: Sex = $state(loadSex());
   let confirming = $state(false);
 
   let message = $derived(messageFor(attempt.lastEvent));
@@ -238,6 +227,11 @@
     saveRole(choice);
   }
 
+  function chooseSex(choice: Sex): void {
+    sex = choice;
+    saveSex(choice);
+  }
+
   function chooseDrawing(choice: Drawing): void {
     drawing = choice;
     saveDrawing(choice);
@@ -274,6 +268,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if ((event.target as HTMLElement).closest(".role-picker")) return;
     if (playback) {
       handlePlaybackKey(playback, event);
       return;
@@ -344,16 +339,7 @@
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
     </div>
     {#if drawing === "tiles"}
-      <select
-        class="role"
-        aria-label="Role"
-        value={role}
-        onchange={(event) => chooseRole(event.currentTarget.value as Role)}
-      >
-        {#each ROLES as choice (choice)}
-          <option value={choice}>{ROLE_NAMES[choice]}</option>
-        {/each}
-      </select>
+      <RolePicker {role} {sex} onrole={chooseRole} onsex={chooseSex} {fadeMs} />
     {/if}
   </div>
 
@@ -417,7 +403,7 @@
   </div>
 
   <div class="play">
-    <Board {level} state={boardState} {flip} {drawing} {role} ontap={tapSquare} />
+    <Board {level} state={boardState} {flip} {drawing} {role} {sex} ontap={tapSquare} />
   </div>
 
   <div class="controls">
@@ -578,15 +564,6 @@
     background: var(--raised);
     color: var(--text);
     touch-action: manipulation;
-  }
-
-  .role {
-    font: inherit;
-    padding: 0.35rem 0.5rem;
-    border-radius: 0.45rem;
-    border: 1px solid var(--line);
-    background: var(--raised);
-    color: var(--text);
   }
 
   .action.speed {
