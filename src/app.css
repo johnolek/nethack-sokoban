@@ -10,6 +10,7 @@
   --on-accent: #ffffff;
   --warning: light-dark(#a3550d, #f0a050);
   --success: light-dark(#2d7a3a, #6fcf7f);
+  --push: light-dark(#b85c12, #e8903f);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.4;
   background: var(--page);

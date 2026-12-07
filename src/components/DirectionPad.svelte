@@ -15,9 +15,11 @@
   interface Props {
     /** The direction pressed, as seen on screen */
     onmove: (direction: Direction) => void;
+    /** Screen directions where a step would push a boulder */
+    pushDirections: Direction[];
   }
 
-  let { onmove }: Props = $props();
+  let { onmove, pushDirections }: Props = $props();
 
   const BUTTONS: { direction: Direction; label: string; icon: Component }[] = [
     { direction: "y", label: "Up left", icon: IconArrowUpLeft },
@@ -36,7 +38,13 @@
     {#if index === 4}
       <span class="center" aria-hidden="true"></span>
     {/if}
-    <button type="button" aria-label={button.label} onclick={() => onmove(button.direction)}>
+    {@const pushes = pushDirections.includes(button.direction)}
+    <button
+      type="button"
+      class:push={pushes}
+      aria-label={pushes ? `${button.label}, pushes a boulder` : button.label}
+      onclick={() => onmove(button.direction)}
+    >
       <button.icon size={22} />
     </button>
   {/each}
@@ -63,5 +71,11 @@
 
   button:active {
     background: var(--pressed);
+  }
+
+  button.push {
+    border-color: var(--push);
+    box-shadow: inset 0 0 0 2px var(--push);
+    color: var(--push);
   }
 </style>

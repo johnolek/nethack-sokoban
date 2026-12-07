@@ -4,7 +4,7 @@
   import Board from "./components/Board.svelte";
   import DirectionPad from "./components/DirectionPad.svelte";
   import { Attempt, type AttemptEvent } from "./game/attempt.svelte";
-  import { boulderCount, hasBoulder, type Direction } from "./game/engine";
+  import { boulderCount, DIRECTIONS, hasBoulder, step, type Direction } from "./game/engine";
   import { cellIndex, countOpenTraps, LEVELS, type Level } from "./game/level";
   import { levelDirection, parseRoute, routeHash, type Flip } from "./game/orientation";
   import { loadDrawing, saveDrawing, type Drawing } from "./game/storage";
@@ -53,6 +53,12 @@
   let openTraps = $derived(countOpenTraps(attempt.current.traps));
   let boulders = $derived(boulderCount(attempt.current));
   let message = $derived(messageFor(attempt.lastEvent));
+  let pushDirections = $derived(
+    DIRECTIONS.filter((direction) => {
+      const result = step(level, attempt.current, levelDirection(flip, direction));
+      return result.event.type === "pushed";
+    }),
+  );
   let nextLevel = $derived(LEVELS[LEVELS.indexOf(level) + 1]);
   let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let fadeMs = reducedMotion ? 0 : FADE_MS;
@@ -203,7 +209,7 @@
       </button>
     </div>
     <div class="pad">
-      <DirectionPad onmove={moveOnScreen} />
+      <DirectionPad onmove={moveOnScreen} {pushDirections} />
     </div>
   </div>
 
