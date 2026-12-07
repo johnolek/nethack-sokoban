@@ -50,6 +50,10 @@ export interface GameState {
   brokenDoors: ReadonlySet<number>;
   moves: number;
   pushes: number;
+  /** The square the most recently pushed boulder started from */
+  lastPushFrom: number | null;
+  /** Where that boulder came to rest, or the pit or hole it plugged */
+  lastPushTo: number | null;
 }
 
 export type BlockReason =
@@ -97,6 +101,8 @@ export function initialState(level: Level): GameState {
     traps,
     openDoors: new Set(),
     brokenDoors: new Set(),
+    lastPushFrom: null,
+    lastPushTo: null,
     moves: 0,
     pushes: 0,
   };
@@ -248,6 +254,8 @@ function push(level: Level, state: GameState, from: number, move: Step): StepRes
       brokenDoors,
       moves: heroStayed ? state.moves : state.moves + 1,
       pushes: state.pushes + 1,
+      lastPushFrom: from,
+      lastPushTo: rolled ? rollPath[rollPath.length - 1] : next,
     },
     event: { type: "pushed", rolled, rollPath, filled, brokeDoor, heroStayed },
   };
@@ -304,6 +312,8 @@ export function rollFrames(before: GameState, after: GameState, boulderStart: nu
   return rollPath.map((cell) => ({
     ...before,
     player: after.player,
+    lastPushFrom: boulderStart,
+    lastPushTo: cell,
     boulders: new Map([...boulders, [cell, (boulders.get(cell) ?? 0) + 1]]),
   }));
 }

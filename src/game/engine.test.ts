@@ -93,6 +93,14 @@ describe("step", () => {
     expect(step(level, result.state, "l").event).toEqual({ type: "moved" });
   });
 
+  it("remembers where the last pushed boulder started, through later walking", () => {
+    const level = sketch("|@0..|", "|....|");
+    const pushed = step(level, initialState(level), "l").state;
+    expect(pushed.lastPushFrom).toBe(cellIndex(level, 2, 0));
+    expect(pushed.lastPushTo).toBe(cellIndex(level, 3, 0));
+    expect(step(level, pushed, "j").state.lastPushFrom).toBe(cellIndex(level, 2, 0));
+  });
+
   it("keeps the hero out of an open pit", () => {
     const level = sketch("|@:.|");
     expect(step(level, initialState(level), "l").event).toEqual({ type: "blocked", reason: "trap", trap: "pit" });
@@ -106,6 +114,7 @@ describe("rolling-boulder traps", () => {
     expect(result.event).toMatchObject({ type: "pushed", rolled: true, filled: "hole" });
     const rollSquares = result.event.type === "pushed" ? result.event.rollPath : [];
     expect(rollSquares.map((cell) => cell % level.rows[0].length)).toEqual([3, 4, 5, 6]);
+    expect(result.state.lastPushTo).toBe(cellIndex(level, 6, 0));
     expect(result.state.player).toBe(cellIndex(level, 2, 0));
     expect([...result.state.traps.values()]).toEqual(["rolling", "hole"]);
   });

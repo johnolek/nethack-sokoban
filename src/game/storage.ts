@@ -40,6 +40,7 @@ const RUN_KEY = "sokoban.run";
 const ROLE_KEY = "sokoban.role";
 const ZOOM_KEY = "sokoban.zoom";
 const LETTERS_KEY = "sokoban.letters";
+const LAST_PUSH_KEY = "sokoban.lastPush";
 const SEX_KEY = "sokoban.sex";
 
 function attemptKey(levelId: string): string {
@@ -103,6 +104,15 @@ export function loadLetters(): boolean {
 
 export function saveLetters(letters: boolean): void {
   localStorage.setItem(LETTERS_KEY, letters ? "on" : "off");
+}
+
+/** On unless turned off, as chess boards show the last move */
+export function loadLastPush(): boolean {
+  return localStorage.getItem(LAST_PUSH_KEY) !== "off";
+}
+
+export function saveLastPush(lastPush: boolean): void {
+  localStorage.setItem(LAST_PUSH_KEY, lastPush ? "on" : "off");
 }
 
 export function loadRole(): Role {

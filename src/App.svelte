@@ -42,6 +42,7 @@
     loadSex,
     loadZoom,
     loadLetters,
+    loadLastPush,
     saveAttempt,
     saveDrawing,
     saveRole,
@@ -49,6 +50,7 @@
     saveSex,
     saveZoom,
     saveLetters,
+    saveLastPush,
     type Drawing,
     type Role,
     type Sex,
@@ -119,6 +121,7 @@
     choice ? new SolutionPlayback(practiceLevel, choice.steps, wikiLetters(practiceLevel, SOLUTIONS[practiceLevel.id])) : null,
   );
   let showLetters = $state(loadLetters());
+  let showLastPush = $state(loadLastPush());
 
   let drawing: Drawing = $state(loadDrawing());
   let zoom = $state(loadZoom());
@@ -293,6 +296,11 @@
       if (activeRun) activeRun.travel(target, Date.now());
       else attempt.travel(target);
     });
+  }
+
+  function toggleLastPush(): void {
+    showLastPush = !showLastPush;
+    saveLastPush(showLastPush);
   }
 
   function toggleLetters(): void {
@@ -489,6 +497,7 @@
       <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
     </div>
+    <button type="button" aria-pressed={showLastPush} onclick={toggleLastPush}>Last push</button>
     {#if canZoom}
       <button type="button" aria-pressed={zoom} onclick={toggleZoom}>
         <IconZoomIn size={18} /> Zoom
@@ -635,6 +644,7 @@
       bind:canZoom
       highlight={playback ? null : (shownHint?.boulder ?? null)}
       letters={playback && showLetters ? playback.shownLetters : null}
+      {showLastPush}
     />
   </div>
 
