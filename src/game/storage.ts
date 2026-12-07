@@ -11,9 +11,29 @@ export interface SavedAttempt {
 
 export type Drawing = "ascii" | "tiles";
 
+/** NetHack 5.0's roles, in the order their tiles appear */
+export const ROLES = [
+  "archeologist",
+  "barbarian",
+  "caveDweller",
+  "healer",
+  "knight",
+  "monk",
+  "cleric",
+  "ranger",
+  "rogue",
+  "samurai",
+  "tourist",
+  "valkyrie",
+  "wizard",
+] as const;
+
+export type Role = (typeof ROLES)[number];
+
 const ATTEMPT_KEY_PREFIX = "sokoban.attempt.";
 const DRAWING_KEY = "sokoban.drawing";
 const RUN_KEY = "sokoban.run";
+const ROLE_KEY = "sokoban.role";
 
 function attemptKey(levelId: string): string {
   return `${ATTEMPT_KEY_PREFIX}${levelId}`;
@@ -58,6 +78,15 @@ export function loadDrawing(): Drawing {
 
 export function saveDrawing(drawing: Drawing): void {
   localStorage.setItem(DRAWING_KEY, drawing);
+}
+
+export function loadRole(): Role {
+  const saved = localStorage.getItem(ROLE_KEY);
+  return ROLES.find((role) => role === saved) ?? "monk";
+}
+
+export function saveRole(role: Role): void {
+  localStorage.setItem(ROLE_KEY, role);
 }
 
 export function loadRun(): SavedRun | null {

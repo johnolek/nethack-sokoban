@@ -4,20 +4,22 @@
   import { groundGlyph, objectGlyph, type Glyph } from "../game/glyph";
   import { levelHeight, levelWidth, type Level } from "../game/level";
   import { flipX, flipY, type Flip } from "../game/orientation";
-  import type { Drawing } from "../game/storage";
+  import { ROLES, type Drawing, type Role } from "../game/storage";
 
   interface Props {
     level: Level;
     state: GameState;
     flip: Flip;
     drawing: Drawing;
+    /** Picks the hero's tile */
+    role: Role;
     /** Unflipped coordinates of the square tapped */
     ontap: (x: number, y: number) => void;
   }
 
-  let { level, state, flip, drawing, ontap }: Props = $props();
+  let { level, state, flip, drawing, role, ontap }: Props = $props();
 
-  // The order of the squares in painted-tiles.png
+  // The order of the squares in painted-tiles.png. The role tiles come after these.
   const TILE_ORDER: Glyph[] = [
     "floor",
     "verticalWall",
@@ -30,10 +32,10 @@
     "rollingBoulderTrap",
     "pit",
     "hole",
-    "hero",
     "verticalOpenDoor",
     "horizontalOpenDoor",
   ];
+  const TILE_COUNT = TILE_ORDER.length + ROLES.length;
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
     stone: { symbol: " ", color: "gray" },
@@ -85,8 +87,8 @@
   }
 
   function tilePosition(glyph: Glyph): string {
-    const index = TILE_ORDER.indexOf(glyph);
-    return `${(index / (TILE_ORDER.length - 1)) * 100}% 0`;
+    const index = glyph === "hero" ? TILE_ORDER.length + ROLES.indexOf(role) : TILE_ORDER.indexOf(glyph);
+    return `${(index / (TILE_COUNT - 1)) * 100}% 0`;
   }
 
   function tileBackground(square: Square): string {
@@ -118,7 +120,7 @@
     style:--rows={rows}
     style:--cell-aspect={cellAspect}
     style:--max-cell-width="{maxCellWidthPx}px"
-    style:--tile-count={TILE_ORDER.length}
+    style:--tile-count={TILE_COUNT}
     onclick={handleClick}
   >
     {#each squares as square (`${square.x},${square.y}`)}

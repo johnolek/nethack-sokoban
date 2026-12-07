@@ -26,14 +26,34 @@
   import {
     loadAttempt,
     loadDrawing,
+    loadRole,
     loadRun,
+    ROLES,
     saveAttempt,
     saveDrawing,
+    saveRole,
     saveRun,
     type Drawing,
+    type Role,
   } from "./game/storage";
 
   const RUN_HASH = "#run";
+
+  const ROLE_NAMES: Record<Role, string> = {
+    archeologist: "Archeologist",
+    barbarian: "Barbarian",
+    caveDweller: "Cave Dweller",
+    healer: "Healer",
+    knight: "Knight",
+    monk: "Monk",
+    cleric: "Cleric",
+    ranger: "Ranger",
+    rogue: "Rogue",
+    samurai: "Samurai",
+    tourist: "Tourist",
+    valkyrie: "Valkyrie",
+    wizard: "Wizard",
+  };
   const CONFIRM_MS = 3000;
   const FADE_MS = 150;
   const FRAME_MS = 45;
@@ -86,6 +106,7 @@
   );
 
   let drawing: Drawing = $state(loadDrawing());
+  let role: Role = $state(loadRole());
   let confirming = $state(false);
 
   let message = $derived(messageFor(attempt.lastEvent));
@@ -212,6 +233,11 @@
     else attempt.travel(target);
   }
 
+  function chooseRole(choice: Role): void {
+    role = choice;
+    saveRole(choice);
+  }
+
   function chooseDrawing(choice: Drawing): void {
     drawing = choice;
     saveDrawing(choice);
@@ -317,6 +343,18 @@
       <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
     </div>
+    {#if drawing === "tiles"}
+      <select
+        class="role"
+        aria-label="Role"
+        value={role}
+        onchange={(event) => chooseRole(event.currentTarget.value as Role)}
+      >
+        {#each ROLES as choice (choice)}
+          <option value={choice}>{ROLE_NAMES[choice]}</option>
+        {/each}
+      </select>
+    {/if}
   </div>
 
   <dl class="counts">
@@ -379,7 +417,7 @@
   </div>
 
   <div class="play">
-    <Board {level} state={boardState} {flip} {drawing} ontap={tapSquare} />
+    <Board {level} state={boardState} {flip} {drawing} {role} ontap={tapSquare} />
   </div>
 
   <div class="controls">
@@ -540,6 +578,15 @@
     background: var(--raised);
     color: var(--text);
     touch-action: manipulation;
+  }
+
+  .role {
+    font: inherit;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--text);
   }
 
   .action.speed {
