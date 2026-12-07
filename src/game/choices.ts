@@ -1,7 +1,10 @@
-import type { Objective, SolverResult } from "../solver/solver";
+import type { Objective, SolverResult, SolverSolution } from "../solver/solver";
 import { DIRECTION_STEPS, initialState, step } from "./engine";
 import type { Level } from "./level";
 import { pushListSteps, SOLUTIONS, solutionSteps, wikiNote, type SolutionStep } from "./solution";
+
+// The best solution and two runners-up per objective
+const RANKED_COUNT = 3;
 
 // Written by scripts/solve.ts, one file per level and objective
 const SOLVER_RESULTS = import.meta.glob<SolverResult>("./solved/*.json", { eager: true, import: "default" });
@@ -38,24 +41,44 @@ export function solutionChoices(level: Level): SolutionChoice[] {
   const wikiChoice = choice(level, "wiki", "wiki", null, 0, false, 0, wikiSteps, wiki.url);
   wikiChoice.notes = wikiSteps.map((solutionStep) => wikiNote(wiki, solutionStep.pushLine ?? 0));
   const choices = [wikiChoice];
-  const seen = new Set([choices[0].signature]);
+  const seen = new Set([wikiChoice.signature]);
+  const found = solverSolutions(level.id);
   for (const objective of ["pushes", "moves"] as Objective[]) {
-    const result = solverResult(level.id, objective);
-    if (!result) continue;
-    let rank = 0;
-    for (const [index, solution] of result.solutions.entries()) {
-      const steps = pushListSteps(level, solution.pushes);
+    const lowerBound = solverResult(level.id, "pushes")?.lowerBound ?? 0;
+    for (const [rank, solution] of ranked(found, objective).entries()) {
       // Only the pushes search has a proven lower bound; reaching it proves the best is optimal
-      const proven = index === 0 && objective === "pushes" && result.lowerBound >= solution.pushCount;
-      const candidate = choice(level, `${objective}-${index}`, "solver", objective, rank, proven, result.lowerBound, steps, null);
+      const proven = rank === 0 && objective === "pushes" && lowerBound >= solution.pushCount;
+      const steps = pushListSteps(level, solution.pushes);
+      const bound = objective === "pushes" ? lowerBound : 0;
+      const candidate = choice(level, `${objective}-${rank}`, "solver", objective, rank, proven, bound, steps, null);
       // The best stays even when it matches another entry. That keeps its "fewest" label.
-      if (index > 0 && seen.has(candidate.signature)) continue;
+      if (rank > 0 && seen.has(candidate.signature)) continue;
       seen.add(candidate.signature);
       choices.push(candidate);
-      rank++;
     }
   }
   return choices;
+}
+
+/** Every solution either search found for the level; each search may find the other's best */
+function solverSolutions(levelId: string): SolverSolution[] {
+  return (["pushes", "moves"] as Objective[]).flatMap((objective) => solverResult(levelId, objective)?.solutions ?? []);
+}
+
+/** The best three for an objective, each plugging a different set of boulders than those before it */
+function ranked(solutions: SolverSolution[], objective: Objective): SolverSolution[] {
+  const cost = (solution: SolverSolution) => (objective === "pushes" ? solution.pushCount : solution.moveCount);
+  const sorted = [...solutions].sort((a, b) => cost(a) - cost(b));
+  const kept: SolverSolution[] = [];
+  const pluggedSets = new Set<string>();
+  for (const solution of sorted) {
+    const plugged = solution.pluggedBoulders.join(" ");
+    if (pluggedSets.has(plugged)) continue;
+    pluggedSets.add(plugged);
+    kept.push(solution);
+    if (kept.length === RANKED_COUNT) break;
+  }
+  return kept;
 }
 
 function choice(
