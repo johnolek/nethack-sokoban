@@ -1,0 +1,44 @@
+// Runs the solver on one level and writes src/game/solved/<level>-<objective>.json.
+// Run: node --max-old-space-size=12000 scripts/solve.ts <level> <pushes|moves> [seconds] [solutions] [weights]
+// weights is a comma list such as 5,3,2,1.5,1
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { getHeapStatistics } from "node:v8";
+import { solve, type Objective, type SolverLevel } from "../src/solver/solver.ts";
+
+const [levelId, objectiveArgument, secondsArgument = "3600", countArgument = "3", weightsArgument = "5,3,2,1.5,1"] =
+  process.argv.slice(2);
+const objective = objectiveArgument as Objective;
+if (!levelId || (objective !== "pushes" && objective !== "moves")) {
+  console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [solutions]");
+  process.exit(1);
+}
+
+const levels = JSON.parse(readFileSync(new URL("../src/game/levels.json", import.meta.url), "utf8")) as SolverLevel[];
+const level = levels.find((candidate) => candidate.id === levelId);
+if (!level) throw new Error(`no level ${levelId}`);
+
+// Running out of heap would crash Node and lose every result. A phase stops at this share of it.
+const HEAP_SHARE_BEFORE_STOPPING = 0.8;
+const heapLimit = getHeapStatistics().heap_size_limit;
+
+const result = solve(level, {
+  objective,
+  solutionCount: Number(countArgument),
+  timeLimitSeconds: Number(secondsArgument),
+  weights: weightsArgument.split(",").map(Number),
+  onProgress: (expanded, stored, bound, weight) => {
+    const memoryMb = Math.round(process.memoryUsage().heapUsed / 1e6);
+    console.log(`${levelId} ${objective} w${weight}: ${expanded} expanded, ${stored} stored, bound ${bound}, ${memoryMb} MB`);
+  },
+  shouldStop: () => process.memoryUsage().heapUsed > heapLimit * HEAP_SHARE_BEFORE_STOPPING,
+  onSolution: (cost, distinctFound) => console.log(`${levelId} ${objective}: found ${cost} (${distinctFound} distinct)`),
+});
+
+const outputDirectory = new URL("../src/game/solved/", import.meta.url);
+mkdirSync(outputDirectory, { recursive: true });
+writeFileSync(new URL(`${levelId}-${objective}.json`, outputDirectory), JSON.stringify(result) + "\n");
+const counts = result.solutions.map((solution) => `${solution.pushCount} pushes / ${solution.moveCount} moves`);
+console.log(
+  `${levelId} ${objective}: ${counts.join("; ") || "none"}, lower bound ${result.lowerBound}, ` +
+    `${result.seconds}s, timed out: ${result.timedOut}`,
+);
