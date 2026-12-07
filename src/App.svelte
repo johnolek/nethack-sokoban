@@ -67,6 +67,7 @@
     if (!event) return null;
     if (event.type === "unreachable") return "You can't get there without pushing a boulder.";
     if (event.type === "blocked") return blockedMessage(event.reason, event.trap);
+    if (event.type === "openedDoor") return "The door opens.";
     if (event.type !== "pushed") return null;
     const sentences: string[] = [];
     if (event.rolled) sentences.push("The boulder suddenly rolls away from you!");
@@ -83,6 +84,8 @@
     if (reason === "squeeze") return "You cannot pass that way.";
     if (reason === "boulderStuck") return "You try to move the boulder, but in vain.";
     if (reason === "diagonalPush") return "The boulder won't roll diagonally on this floor.";
+    if (reason === "diagonalIntoDoorway") return "You can't move diagonally into an intact doorway.";
+    if (reason === "diagonalOutOfDoorway") return "You can't move diagonally out of an intact doorway.";
     if (reason === "trap") return trap === "pit" ? "There is a pit in the way." : "There is a hole in the way.";
     return null;
   }

@@ -44,16 +44,26 @@ export interface GameState {
   boulders: ReadonlyMap<number, number>;
   /** Pits and holes not yet filled, and the rolling-boulder traps */
   traps: ReadonlyMap<number, TrapKind>;
+  /** Doors the hero opened */
+  openDoors: ReadonlySet<number>;
   /** Closed doors a rolling boulder crashed through */
   brokenDoors: ReadonlySet<number>;
   moves: number;
   pushes: number;
 }
 
-export type BlockReason = "wall" | "squeeze" | "boulderStuck" | "diagonalPush" | "trap";
+export type BlockReason =
+  | "wall"
+  | "squeeze"
+  | "boulderStuck"
+  | "diagonalPush"
+  | "trap"
+  | "diagonalIntoDoorway"
+  | "diagonalOutOfDoorway";
 
 export type StepEvent =
   | { type: "moved" }
+  | { type: "openedDoor" }
   | {
       type: "pushed";
       rolled: boolean;
@@ -83,6 +93,7 @@ export function initialState(level: Level): GameState {
     player: cellIndex(level, level.start[0], level.start[1]),
     boulders,
     traps,
+    openDoors: new Set(),
     brokenDoors: new Set(),
     moves: 0,
     pushes: 0,
@@ -106,8 +117,21 @@ export function boulderCount(state: GameState): number {
   return count;
 }
 
-function isClosedDoor(level: Level, state: GameState, x: number, y: number): boolean {
+/** A doorway that still has a door, open or shut. Diagonal steps need a broken door. */
+function isIntactDoorway(level: Level, state: GameState, x: number, y: number): boolean {
   return isDoor(terrainAt(level, x, y)) && !state.brokenDoors.has(cellIndex(level, x, y));
+}
+
+function isClosedDoor(level: Level, state: GameState, x: number, y: number): boolean {
+  return isIntactDoorway(level, state, x, y) && !state.openDoors.has(cellIndex(level, x, y));
+}
+
+/** NetHack's test_move() refusals for doorways, checked before anything else */
+function doorwayBlock(level: Level, state: GameState, x: number, y: number, move: Step): BlockReason | null {
+  if (move.dx === 0 || move.dy === 0) return null;
+  if (isIntactDoorway(level, state, x + move.dx, y + move.dy)) return "diagonalIntoDoorway";
+  if (isIntactDoorway(level, state, x, y)) return "diagonalOutOfDoorway";
+  return null;
 }
 
 /** Terrain nobody walks or pushes into */
@@ -155,7 +179,10 @@ export function step(level: Level, state: GameState, direction: Direction): Step
   const y = cellY(level, state.player);
   const targetX = x + move.dx;
   const targetY = y + move.dy;
-  if (isBlockingTerrain(level, state, targetX, targetY)) return blocked(state, "wall");
+  if (isStoneOrWall(terrainAt(level, targetX, targetY))) return blocked(state, "wall");
+  const doorway = doorwayBlock(level, state, x, y, move);
+  if (doorway) return blocked(state, doorway);
+  if (isClosedDoor(level, state, targetX, targetY)) return openDoor(level, state, targetX, targetY);
   if (isTightSqueeze(level, state, x, y, move)) return blocked(state, "squeeze");
 
   const target = cellIndex(level, targetX, targetY);
@@ -165,6 +192,12 @@ export function step(level: Level, state: GameState, direction: Direction): Step
   if (trap) return blocked(state, "trap", trap);
 
   return { state: { ...state, player: target, moves: state.moves + 1 }, event: { type: "moved" } };
+}
+
+/** NetHack's autoopen: walking into a closed door opens it and the hero stays put */
+function openDoor(level: Level, state: GameState, x: number, y: number): StepResult {
+  const openDoors = new Set([...state.openDoors, cellIndex(level, x, y)]);
+  return { state: { ...state, openDoors }, event: { type: "openedDoor" } };
 }
 
 /** NetHack's moverock(): the boulder at `from` moves one square along `move` */
@@ -207,6 +240,7 @@ function push(level: Level, state: GameState, from: number, move: Step): StepRes
       player: heroStayed ? state.player : from,
       boulders,
       traps,
+      openDoors: state.openDoors,
       brokenDoors,
       moves: heroStayed ? state.moves : state.moves + 1,
       pushes: state.pushes + 1,
@@ -266,6 +300,7 @@ function canWalk(level: Level, state: GameState, cell: number, direction: Direct
   const targetY = y + move.dy;
   if (!insideLevel(level, targetX, targetY)) return false;
   if (isBlockingTerrain(level, state, targetX, targetY)) return false;
+  if (doorwayBlock(level, state, x, y, move)) return false;
   if (isTightSqueeze(level, state, x, y, move)) return false;
   const target = cellIndex(level, targetX, targetY);
   if (hasBoulder(state, target)) return false;

@@ -31,6 +31,8 @@
     "pit",
     "hole",
     "hero",
+    "verticalOpenDoor",
+    "horizontalOpenDoor",
   ];
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -40,6 +42,8 @@
     floor: { symbol: ".", color: "gray" },
     verticalDoor: { symbol: "+", color: "brown" },
     horizontalDoor: { symbol: "+", color: "brown" },
+    verticalOpenDoor: { symbol: "-", color: "brown" },
+    horizontalOpenDoor: { symbol: "|", color: "brown" },
     upStairs: { symbol: "<", color: "gray" },
     downStairs: { symbol: ">", color: "gray" },
     pit: { symbol: "^", color: "black" },
@@ -104,7 +108,7 @@
 </script>
 
 <div class="board-area">
-  <!-- Keys move the hero from the window, so clicks here are a pointer shortcut -->
+  <!-- The window handles keys. Clicks here are only a pointer shortcut. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
     class="board {drawing}"

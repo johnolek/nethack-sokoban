@@ -161,3 +161,29 @@ describe("orientation", () => {
     expect(parseRoute("#nonsense").level.id).toBe("1a");
   });
 });
+
+describe("doors", () => {
+  it("open when the hero walks into them, leaving the hero in place", () => {
+    const level = sketch("|@+.|");
+    const opened = step(level, initialState(level), "l");
+    expect(opened.event).toEqual({ type: "openedDoor" });
+    expect(opened.state.player).toBe(cellIndex(level, 1, 0));
+    expect(step(level, opened.state, "l").state.player).toBe(cellIndex(level, 2, 0));
+  });
+
+  it("refuse diagonal steps into or out of the doorway", () => {
+    const level = sketch("|@.|", "--+-", "|..|");
+    const open = play(level, ["l", "j"]);
+    expect(open.player).toBe(cellIndex(level, 2, 0));
+    const through = step(level, open, "j").state;
+    const besideDoorway = step(level, open, "h").state;
+    expect(step(level, besideDoorway, "n").event).toEqual({ type: "blocked", reason: "diagonalIntoDoorway" });
+    expect(step(level, through, "b").event).toEqual({ type: "blocked", reason: "diagonalOutOfDoorway" });
+  });
+
+  it("let a boulder be pushed straight through an open door", () => {
+    const level = sketch("|@0+.|");
+    const state = play(level, ["l", "j"]);
+    expect(state.boulders.size).toBe(1);
+  });
+});

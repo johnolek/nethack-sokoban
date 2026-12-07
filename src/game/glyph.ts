@@ -8,6 +8,8 @@ export type Glyph =
   | "floor"
   | "verticalDoor"
   | "horizontalDoor"
+  | "verticalOpenDoor"
+  | "horizontalOpenDoor"
   | "upStairs"
   | "downStairs"
   | "pit"
@@ -42,8 +44,10 @@ export function objectGlyph(level: Level, state: GameState, x: number, y: number
 }
 
 function doorGlyph(level: Level, state: GameState, x: number, y: number): Glyph {
-  if (state.brokenDoors.has(cellIndex(level, x, y))) return "floor";
+  const cell = cellIndex(level, x, y);
+  if (state.brokenDoors.has(cell)) return "floor";
+  const open = state.openDoors.has(cell);
   // A door set in a vertical wall has wall above and below it
-  const wallAbove = isStoneOrWall(terrainAt(level, x, y - 1));
-  return wallAbove ? "verticalDoor" : "horizontalDoor";
+  if (isStoneOrWall(terrainAt(level, x, y - 1))) return open ? "verticalOpenDoor" : "verticalDoor";
+  return open ? "horizontalOpenDoor" : "horizontalDoor";
 }
