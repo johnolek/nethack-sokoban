@@ -1,18 +1,21 @@
-// Runs the solver on one level and writes src/game/solved/<level>-<objective>.json.
-// Run: node --max-old-space-size=12000 scripts/solve.ts <level> <pushes|moves> [seconds] [solutions] [weights]
+// Runs the Rust solver on one level and writes src/game/solved/<level>-<objective>.json.
+// Build it first: cargo build --release --manifest-path solver-rs/Cargo.toml
+// Run: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [weights]
 // weights is a comma list such as 5,3,2,1.5,1
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { getHeapStatistics } from "node:v8";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { DIRECTION_STEPS, initialState, step } from "../src/game/engine.ts";
 import { findLevel } from "../src/game/level.ts";
 import { SOLUTIONS, solutionSteps } from "../src/game/solution.ts";
-import { solve, type Objective, type SolverLevel, type SolverPush } from "../src/solver/solver.ts";
+import type { Objective, SolverLevel, SolverPush, SolverResult } from "../src/solver/solver.ts";
 
-const [levelId, objectiveArgument, secondsArgument = "3600", countArgument = "3", weightsArgument = "5,3,2,1.5,1"] =
+const [levelId, objectiveArgument, secondsArgument = "3600", memoryArgument = "8000", weightsArgument = "5,3,2,1.5,1"] =
   process.argv.slice(2);
 const objective = objectiveArgument as Objective;
 if (!levelId || (objective !== "pushes" && objective !== "moves")) {
-  console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [solutions]");
+  console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [weights]");
   process.exit(1);
 }
 
@@ -20,9 +23,8 @@ const levels = JSON.parse(readFileSync(new URL("../src/game/levels.json", import
 const level = levels.find((candidate) => candidate.id === levelId);
 if (!level) throw new Error(`no level ${levelId}`);
 
-// Running out of heap would crash Node and lose every result. A phase stops at this share of it.
-const HEAP_SHARE_BEFORE_STOPPING = 0.8;
-const heapLimit = getHeapStatistics().heap_size_limit;
+const binary = fileURLToPath(new URL("../solver-rs/target/release/sokoban-solver", import.meta.url));
+if (!existsSync(binary)) throw new Error("no Rust solver binary; run cargo build --release in solver-rs");
 
 /** The wiki solution as the solver writes pushes: each boulder's square before it moves */
 function wikiPushes(levelId: string): SolverPush[] {
@@ -42,25 +44,43 @@ function wikiPushes(levelId: string): SolverPush[] {
 
 const outputDirectory = new URL("../src/game/solved/", import.meta.url);
 mkdirSync(outputDirectory, { recursive: true });
-const outputFile = new URL(`${levelId}-${objective}.json`, outputDirectory);
 
-const result = solve(level, {
-  onImprovement: (partial) => writeFileSync(outputFile, JSON.stringify(partial) + "\n"),
-  seeds: [wikiPushes(levelId)],
-  onSeed: (accepted, cost) => console.log(`${levelId} ${objective}: wiki seed ${accepted ? `accepted at ${cost}` : "rejected"}`),
+function savedResult(savedObjective: Objective): SolverResult | null {
+  const file = new URL(`${levelId}-${savedObjective}.json`, outputDirectory);
+  if (!existsSync(file)) return null;
+  return JSON.parse(readFileSync(file, "utf8")) as SolverResult;
+}
+
+// Every saved solution is a seed, so a run never ends with a worse file than it started with
+const savedSolutions = (["pushes", "moves"] as Objective[]).flatMap((saved) => savedResult(saved)?.solutions ?? []);
+const request = {
+  level,
   objective,
-  solutionCount: Number(countArgument),
+  solutionCount: 3,
   timeLimitSeconds: Number(secondsArgument),
+  memoryMegabytes: Number(memoryArgument),
   weights: weightsArgument.split(",").map(Number),
-  onProgress: (expanded, stored, bound, weight) => {
-    const memoryMb = Math.round(process.memoryUsage().heapUsed / 1e6);
-    console.log(`${levelId} ${objective} w${weight}: ${expanded} expanded, ${stored} stored, bound ${bound}, ${memoryMb} MB`);
-  },
-  shouldStop: () => process.memoryUsage().heapUsed > heapLimit * HEAP_SHARE_BEFORE_STOPPING,
-  onSolution: (cost, distinctFound) => console.log(`${levelId} ${objective}: found ${cost} (${distinctFound} distinct)`),
-});
+  seeds: [wikiPushes(levelId), ...savedSolutions.map((solution) => solution.pushes)],
+  provenLowerBound: savedResult(objective)?.lowerBound ?? 0,
+};
 
-writeFileSync(outputFile, JSON.stringify(result) + "\n");
+const outputFile = fileURLToPath(new URL(`${levelId}-${objective}.json`, outputDirectory));
+const solver = spawn(binary, ["solve"], { stdio: ["pipe", "pipe", "inherit"] });
+solver.stdin.end(JSON.stringify(request));
+
+// The solver writes a result line on every improvement. The app's dev server shows each one.
+let lastLine = "";
+for await (const line of createInterface({ input: solver.stdout })) {
+  lastLine = line;
+  // A rename swaps the whole file at once, so the dev server never reads half of one
+  writeFileSync(`${outputFile}.partial`, line + "\n");
+  renameSync(`${outputFile}.partial`, outputFile);
+}
+
+const exitCode = await new Promise<number | null>((resolve) => solver.on("close", resolve));
+if (exitCode !== 0) throw new Error(`the solver stopped with exit code ${exitCode}`);
+
+const result = JSON.parse(lastLine) as SolverResult;
 const counts = result.solutions.map((solution) => `${solution.pushCount} pushes / ${solution.moveCount} moves`);
 console.log(
   `${levelId} ${objective}: ${counts.join("; ") || "none"}, lower bound ${result.lowerBound}, ` +

@@ -3,14 +3,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { isSolved } from "../game/engine";
 import { LEVELS, type Level } from "../game/level";
-import { randomPositions, reachablePositions, SMALL_LEVELS, type EnginePosition } from "./spec-helpers";
+import type { Objective, SolverResult } from "./solver";
+import { engineOptimum, randomPositions, reachablePositions, replay, SMALL_LEVELS, type EnginePosition } from "./spec-helpers";
 
 // Built by `npm test` before the specs run
 const BINARY = fileURLToPath(new URL("../../solver-rs/target/release/sokoban-solver", import.meta.url));
 
 /** Runs the Rust solver with `input` on standard input and returns its standard output */
-function rustSolver(command: "successors", input: string): string {
+function rustSolver(command: "successors" | "solve", input: string): string {
   if (!existsSync(BINARY)) throw new Error("no Rust solver binary; run cargo build --release in solver-rs");
   return execFileSync(BINARY, [command], { input, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["pipe", "pipe", "ignore"] });
 }
@@ -28,6 +30,35 @@ function rustPushes(level: Level, positions: EnginePosition[]): string[][] {
         .sort(),
     );
 }
+
+/** The Rust solver's final result: the last line it writes */
+function rustSolve(level: Level, objective: Objective, disablePruning: boolean): SolverResult {
+  const request = { level, objective, solutionCount: 1, timeLimitSeconds: 30, memoryMegabytes: 64, weights: [1], disablePruning };
+  const lines = rustSolver("solve", JSON.stringify(request)).trimEnd().split("\n");
+  return JSON.parse(lines[lines.length - 1]) as SolverResult;
+}
+
+describe("the Rust solver", () => {
+  for (const [name, level] of Object.entries(SMALL_LEVELS)) {
+    for (const objective of ["pushes", "moves"] as Objective[]) {
+      it(`matches a brute-force engine search on ${name} for fewest ${objective}`, () => {
+        const result = rustSolve(level, objective, false);
+        const unpruned = rustSolve(level, objective, true);
+        expect(result.timedOut).toBe(false);
+        expect(unpruned.solutions[0].pushCount).toBe(result.solutions[0].pushCount);
+        expect(unpruned.solutions[0].moveCount).toBe(result.solutions[0].moveCount);
+        const best = result.solutions[0];
+        const finalState = replay(level, best.pushes);
+        expect(isSolved(finalState)).toBe(true);
+        expect(finalState.pushes).toBe(best.pushCount);
+        expect(finalState.moves).toBe(best.moveCount);
+        const claimed = objective === "pushes" ? best.pushCount : best.moveCount;
+        expect(claimed).toBe(engineOptimum(level, objective));
+        expect(result.lowerBound).toBe(objective === "pushes" ? best.pushCount : 0);
+      });
+    }
+  }
+});
 
 describe("the Rust solver's successors", () => {
   for (const [name, level] of Object.entries(SMALL_LEVELS)) {

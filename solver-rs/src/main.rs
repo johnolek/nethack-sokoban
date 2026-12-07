@@ -1,13 +1,21 @@
 mod board;
+mod bound;
 mod level;
+mod open_list;
+#[cfg(test)]
+mod oracle;
 mod position;
+mod search;
+mod solve;
 mod successors;
+mod table;
 
 fn main() {
     let command = std::env::args().nth(1);
     let result = match command.as_deref() {
         Some("successors") => successors::run(),
-        _ => Err("usage: sokoban-solver successors".to_string()),
+        Some("solve") => solve::run(),
+        _ => Err("usage: sokoban-solver <successors|solve>".to_string()),
     };
     if let Err(message) = result {
         eprintln!("{message}");
