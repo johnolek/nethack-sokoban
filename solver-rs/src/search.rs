@@ -27,6 +27,7 @@ pub struct Options {
     pub detect_stuck: bool,
     /// The search phases in order, sharing the time
     pub phases: Vec<Phase>,
+    /// The most memory the search may hold: tables, waiting lists and mail together
     pub memory_bytes: usize,
     pub threads: usize,
 }
@@ -102,9 +103,12 @@ impl<'a> Search<'a> {
         let threads = options.threads.max(1);
         // A position names its parent by one number across all tables, and one value means "no parent"
         let most_slots = (NO_PARENT as usize - 1) / threads;
+        // The tables are sized once. The waiting lists grow as the tables fill, and a phase stops
+        // when both together pass the budget. A list entry is about a seventh of a table slot.
+        let table_bytes = options.memory_bytes / 6 * 5;
         let mut workers = Vec::new();
         for index in 0..threads {
-            let table = Table::new(packing.key_bytes(), options.memory_bytes / threads, most_slots);
+            let table = Table::new(packing.key_bytes(), table_bytes / threads, most_slots);
             workers.push(Worker::new(board, index, threads, table, packing.key_bytes()));
         }
         let shared = Shared {
@@ -215,7 +219,7 @@ impl<'a> Search<'a> {
             cost_to_beat = self.cost_to_beat(phase);
 
             let table_is_full = self.workers.iter().any(|worker| worker.lowest_turned_away != NO_COST);
-            if table_is_full || Instant::now() > deadline {
+            if table_is_full || self.bytes_held() > self.options.memory_bytes || Instant::now() > deadline {
                 match self.lowest_waiting_bound(&round) {
                     Some(lowest_bound) => return PhaseEnd { exhausted: false, lowest_bound },
                     None => break,
@@ -242,6 +246,12 @@ impl<'a> Search<'a> {
         // With nothing left to search and no solution, the level cannot be solved and no bound says more
         let lowest_bound = if best == NO_COST { self.lower_bound } else { best };
         PhaseEnd { exhausted: true, lowest_bound }
+    }
+
+    fn bytes_held(&self) -> usize {
+        let workers: usize = self.workers.iter().map(|worker| worker.bytes()).sum();
+        let mail: usize = self.inboxes.iter().flatten().map(Vec::capacity).sum();
+        workers + mail
     }
 
     /// The lowest cost plus bound among positions not yet expanded, or None when none is left.
@@ -515,6 +525,28 @@ mod tests {
             assert_eq!(outcome.lower_bound, best);
         }
         best
+    }
+
+    #[test]
+    fn stops_a_phase_before_its_memory_passes_the_budget() {
+        let levels: Vec<Level> = serde_json::from_str(include_str!("../../src/game/levels.json")).expect("the level file parses");
+        let level = levels.iter().find(|level| level.id == "4a").expect("the level file has 4a");
+        let board = Board::new(level).expect("4a has few traps");
+        let memory_bytes = 16 << 20;
+        let options = Options {
+            objective: Objective::Pushes,
+            solution_count: 1,
+            time_limit: Duration::from_secs(120),
+            detect_stuck: true,
+            phases: vec![Phase { weight: 1.0, vicinity: None }],
+            memory_bytes,
+            threads: 3,
+        };
+        let mut search = Search::new(&board, level, options).expect("4a fits the key");
+        let outcome = search.run(&mut Quiet);
+        assert!(outcome.timed_out);
+        // A round in progress finishes before the budget is checked
+        assert!(search.bytes_held() <= memory_bytes + memory_bytes / 8, "held {} of {memory_bytes}", search.bytes_held());
     }
 
     #[test]

@@ -47,6 +47,10 @@ impl Table {
         self.slots
     }
 
+    pub fn bytes(&self) -> usize {
+        self.records.len()
+    }
+
     pub fn stored(&self) -> usize {
         self.stored
     }

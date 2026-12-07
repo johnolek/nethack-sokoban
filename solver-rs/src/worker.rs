@@ -117,6 +117,12 @@ impl<'a> Worker<'a> {
         self.open.lowest_priority()
     }
 
+    /// The memory this worker holds: its table, its waiting list and the mail it wrote
+    pub fn bytes(&self) -> usize {
+        let mail: usize = self.outboxes.iter().map(Vec::capacity).sum();
+        self.table.bytes() + self.open.bytes() + mail
+    }
+
     /// Stores the mail in `inbox`, then expands waiting positions up to the round's layer
     pub fn run_round(&mut self, shared: &Shared, round: &Round, inbox: &[Vec<u8>]) {
         self.expanded = 0;
