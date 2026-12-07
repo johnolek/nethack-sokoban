@@ -28,7 +28,7 @@ function stateKey(state: GameState): string {
   return `${state.player}|${[...state.boulders].sort().join(",")}|${[...state.traps.keys()].sort().join(",")}`;
 }
 
-/** Plain breadth-first search over single steps with the real engine; the cheapest cost by the objective */
+/** Plain search over single steps with the real engine; the cheapest cost by the objective */
 function engineOptimum(level: Level, objective: Objective): number {
   const start = initialState(level);
   const best = new Map<string, number>([[stateKey(start), 0]]);
@@ -41,8 +41,9 @@ function engineOptimum(level: Level, objective: Objective): number {
     for (const direction of ["h", "j", "k", "l", "y", "u", "b", "n"] as Direction[]) {
       const result = step(level, state, direction);
       if (result.state === state) continue;
-      const pushed = result.event.type === "pushed";
-      const stepCost = objective === "moves" ? 1 : pushed ? 1 : 0;
+      // The engine's own counters, so a push out of a pile costs no move
+      const stepCost =
+        objective === "moves" ? result.state.moves - state.moves : result.state.pushes - state.pushes;
       const key = stateKey(result.state);
       const known = best.get(key);
       if (known !== undefined && known <= cost + stepCost) continue;
@@ -75,6 +76,7 @@ const SMALL_LEVELS: Record<string, Level> = {
   spare: sketch("|....|", "|@00.|", "|..^^|", "|....|"),
   rolling: sketch("|.....|", "|@0*^^|", "|.0...|", "|.....|"),
   pitColumn: sketch("------", "|:...|", "|:...|", "|*...|", "|..0.|", "|.0..|", "|...@|", "------"),
+  pile: sketch("--------", "|:-----|", "|:-----|", "|*-----|", "|...*0.|", "|....0.|", "|.....@|", "--------"),
 };
 
 describe("solve", () => {
@@ -117,7 +119,12 @@ describe("solverSuccessors", () => {
     return mask;
   }
 
-  /** Every push the engine allows, skipping the two the solver leaves out: piled boulders and broken doors */
+  /** One entry per boulder, so a pile appears once for each boulder on it */
+  function boulderList(state: GameState): number[] {
+    return [...state.boulders].flatMap(([cell, count]) => Array<number>(count).fill(cell)).sort((a, b) => a - b);
+  }
+
+  /** Every push the engine allows, skipping the one the solver leaves out: breaking a door */
   function enginePushes(level: Level, state: GameState, bits: Map<string, number>): string[] {
     const width = level.rows[0].length;
     const results: string[] = [];
@@ -130,13 +137,40 @@ describe("solverSuccessors", () => {
         for (const walkStep of walk) standing = step(level, standing, walkStep).state;
         const result = step(level, standing, direction);
         if (result.event.type !== "pushed") return;
-        if ([...result.state.boulders.values()].some((count) => count > 1)) return;
         if (result.state.brokenDoors.size > standing.brokenDoors.size) return;
-        const boulders = [...result.state.boulders.keys()].sort((a, b) => a - b);
+        const boulders = boulderList(result.state);
         results.push(`${from}:${index}:${boulders}:${openTrapMask(level, result.state, bits)}:${result.state.player}`);
       });
     }
     return results.sort();
+  }
+
+  for (const [name, level] of Object.entries(SMALL_LEVELS)) {
+    it(`agrees with the engine on every reachable position of ${name}`, () => {
+      const bits = trapBits(level as SolverLevel);
+      const width = level.rows[0].length;
+      const seen = new Set<string>();
+      const queue = [initialState(level)];
+      while (queue.length > 0) {
+        const state = queue.shift()!;
+        const key = `${state.player}|${boulderList(state)}|${openTrapMask(level, state, bits)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const expected = enginePushes(level, state, bits);
+        const actual = solverSuccessors(level as SolverLevel, boulderList(state), openTrapMask(level, state, bits), state.player)
+          .map((outcome) => `${outcome.from}:${outcome.direction}:${outcome.boulders}:${outcome.openTraps}:${outcome.player}`)
+          .sort();
+        expect(actual).toEqual(expected);
+        for (const push of expected) {
+          const [from, direction] = push.split(":").map(Number);
+          let next = state;
+          for (const walkStep of travelPath(level, state, from - [-1, width, -width, 1][direction])!) {
+            next = step(level, next, walkStep).state;
+          }
+          queue.push(step(level, next, (["h", "j", "k", "l"] as Direction[])[direction]).state);
+        }
+      }
+    });
   }
 
   for (const level of LEVELS) {
@@ -146,7 +180,7 @@ describe("solverSuccessors", () => {
       let state = initialState(level);
       for (let move = 0; move < 60 && !isSolved(state); move++) {
         const expected = enginePushes(level, state, bits);
-        const actual = solverSuccessors(level as SolverLevel, [...state.boulders.keys()], openTrapMask(level, state, bits), state.player)
+        const actual = solverSuccessors(level as SolverLevel, boulderList(state), openTrapMask(level, state, bits), state.player)
           .map((outcome) => `${outcome.from}:${outcome.direction}:${outcome.boulders}:${outcome.openTraps}:${outcome.player}`)
           .sort();
         expect(actual).toEqual(expected);

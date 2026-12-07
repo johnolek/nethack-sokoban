@@ -33,7 +33,10 @@ export interface SolverResult {
   solutions: SolverSolution[];
   /** The search stopped early. Better solutions may exist. */
   timedOut: boolean;
-  /** No solution costs less than this. It equals the best cost when that one is proven optimal. */
+  /**
+   * No solution costs less than this. It equals the best cost when that one is proven optimal.
+   * Always 0 for moves, whose search bound is not proven safe.
+   */
   lowerBound: number;
   expanded: number;
   seconds: number;
@@ -136,7 +139,7 @@ class Board {
 }
 
 interface State {
-  /** Boulder squares, sorted. The model never piles two on one square. */
+  /** Boulder squares, sorted. A square appears once per boulder piled on it. */
   boulders: number[];
   openTraps: number;
   player: number;
@@ -174,14 +177,15 @@ function walkDistances(board: Board, state: State, occupied: Uint8Array, distanc
 function isBadRock(board: Board, occupied: Uint8Array, x: number, y: number): boolean {
   if (!board.inside(x, y)) return true;
   const cell = y * board.width + x;
-  return board.solid[cell] === 1 || occupied[cell] === 1;
+  return board.solid[cell] === 1 || occupied[cell] > 0;
 }
 
 interface PushOutcome {
   boulders: number[];
   openTraps: number;
-  /** Where the hero ends up: the square the boulder left */
+  /** Where the hero ends up: the square the boulder left, or the same square when a pile remains there */
   player: number;
+  heroStayed: boolean;
   plugged: boolean;
   /** Where the pushed boulder came to rest, or -1 when it plugged a trap */
   restedAt: number;
@@ -199,16 +203,30 @@ function push(board: Board, state: State, occupied: Uint8Array, from: number, di
   if (board.solid[next] || board.door[next] || occupied[next]) return null;
   const kind = board.trapKind[next];
   if (board.isOpenTrap(next, state.openTraps)) {
-    return {
-      boulders: state.boulders.filter((cell) => cell !== from),
-      openTraps: state.openTraps & ~(1 << board.trapBit[next]),
-      player: from,
-      plugged: true,
-      restedAt: -1,
-    };
+    return outcome(occupied, state.boulders, from, from - step, -1, state.openTraps & ~(1 << board.trapBit[next]));
   }
   if (kind === ROLLING) return roll(board, state, occupied, from, dx, dy);
-  return { boulders: sortedWith(state.boulders, from, next), openTraps: state.openTraps, player: from, plugged: false, restedAt: next };
+  return outcome(occupied, state.boulders, from, from - step, next, state.openTraps);
+}
+
+/** One boulder leaves `from`; the hero steps there from `behind` unless more boulders are piled on it */
+function outcome(
+  occupied: Uint8Array,
+  boulders: number[],
+  from: number,
+  behind: number,
+  restedAt: number,
+  openTraps: number,
+): PushOutcome {
+  const heroStayed = occupied[from] > 1;
+  return {
+    boulders: movedBoulder(boulders, from, restedAt),
+    openTraps,
+    player: heroStayed ? behind : from,
+    heroStayed,
+    plugged: restedAt === -1,
+    restedAt,
+  };
 }
 
 /** Sokoban rolling-boulder traps have no launch spot. The boulder rolls until a pit, a hole or a wall stops it. */
@@ -220,26 +238,21 @@ function roll(board: Board, state: State, occupied: Uint8Array, from: number, dx
     y += dy;
     const cell = y * board.width + x;
     if (board.isOpenTrap(cell, state.openTraps)) {
-      return {
-        boulders: state.boulders.filter((boulder) => boulder !== from),
-        openTraps: state.openTraps & ~(1 << board.trapBit[cell]),
-        player: from,
-        plugged: true,
-        restedAt: -1,
-      };
+      return outcome(occupied, state.boulders, from, from - dx - dy * board.width, -1, state.openTraps & ~(1 << board.trapBit[cell]));
     }
     // The engine breaks a closed door here. Doors stay shut in this model.
     if (board.door[cell]) return null;
     if (!board.inside(x + dx, y + dy) || board.solid[(y + dy) * board.width + x + dx]) break;
   }
-  const rest = y * board.width + x;
-  // A roll that ends on a boulder piles two on one square. This model skips that push.
-  if (occupied[rest] && rest !== from) return null;
-  return { boulders: sortedWith(state.boulders, from, rest), openTraps: state.openTraps, player: from, plugged: false, restedAt: rest };
+  // A roll that ends on a boulder piles them on one square, as the engine does
+  return outcome(occupied, state.boulders, from, from - dx - dy * board.width, y * board.width + x, state.openTraps);
 }
 
-function sortedWith(boulders: number[], removed: number, added: number): number[] {
-  const result = boulders.filter((cell) => cell !== removed);
+/** The boulder list with one boulder taken off `removed` and, unless it plugged a trap, put on `added` */
+function movedBoulder(boulders: number[], removed: number, added: number): number[] {
+  const result = [...boulders];
+  result.splice(result.indexOf(removed), 1);
+  if (added === -1) return result;
   result.push(added);
   result.sort((a, b) => a - b);
   return result;
@@ -468,10 +481,10 @@ export function solverSuccessors(
   const occupied = new Uint8Array(board.size);
   const walk = new Int32Array(board.size);
   const state: State = { boulders: [...boulders].sort((a, b) => a - b), openTraps, player };
-  for (const cell of state.boulders) occupied[cell] = 1;
+  for (const cell of state.boulders) occupied[cell]++;
   walkDistances(board, state, occupied, walk);
   const result = [];
-  for (const from of state.boulders) {
+  for (const from of new Set(state.boulders)) {
     for (let direction = 0; direction < 4; direction++) {
       if (!canStandBehind(board, walk, from, direction)) continue;
       const outcome = push(board, state, occupied, from, direction);
@@ -530,19 +543,32 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
     const phase = searchPhase(weight, Date.now() + (secondsLeft / phasesLeft) * 1000);
     if (weight === 1) {
       timedOut = !phase.exhausted;
-      lowerBound = phase.exhausted ? bestCost() : Math.min(bestCost(), phase.lowestBound);
+      if (options.objective === "pushes") lowerBound = phase.exhausted ? bestCost() : Math.min(bestCost(), phase.lowestBound);
     }
   }
 
-  const solutions = [...kept.values()].sort((a, b) => a.cost - b.cost).slice(0, options.solutionCount);
-  return {
-    objective: options.objective,
-    solutions: solutions.map(({ cost: _cost, ...solution }) => solution),
-    timedOut,
-    lowerBound,
-    expanded,
-    seconds: (Date.now() - started) / 1000,
-  };
+  return result(timedOut, lowerBound);
+
+  function result(stoppedEarly: boolean, bound: number): SolverResult {
+    const solutions = [...kept.values()].sort((a, b) => a.cost - b.cost).slice(0, options.solutionCount);
+    return {
+      objective: options.objective,
+      solutions: solutions.map(({ cost: _cost, ...solution }) => solution),
+      timedOut: stoppedEarly,
+      lowerBound: bound,
+      expanded,
+      seconds: (Date.now() - started) / 1000,
+    };
+  }
+
+  /**
+   * Pushes out of a pile cost no step, so the moves bound allows each needed boulder one free push.
+   * That is not proven to never overestimate, so moves results claim no lower bound.
+   */
+  function boundFor(pushesLeft: number, openTraps: number): number {
+    if (options.objective === "pushes") return pushesLeft;
+    return Math.max(0, pushesLeft - countBits(openTraps));
+  }
 
   function bestCost(): number {
     let best = UNREACHABLE;
@@ -557,8 +583,9 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
     return costs[options.solutionCount - 1];
   }
 
+  /** Counts the state's boulders onto the shared grid, or clears them off it */
   function setOccupied(state: State, value: number): void {
-    for (const cell of state.boulders) occupied[cell] = value;
+    for (const cell of state.boulders) occupied[cell] = value === 0 ? 0 : occupied[cell] + 1;
   }
 
   /** Replays a known solution with this model and keeps it when every push is legal and it solves the level */
@@ -612,13 +639,13 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
         }
       }
       const successors: [State, number, number][] = [];
-      for (const from of state.boulders) {
+      for (const from of new Set(state.boulders)) {
         for (let direction = 0; direction < 4; direction++) {
           if (!canStandBehind(board, walk, from, direction)) continue;
           const outcome = push(board, state, occupied, from, direction);
           if (!outcome) continue;
           const behind = from - board.orthogonal[direction];
-          const stepCost = options.objective === "moves" ? walk[behind] + 1 : 1;
+          const stepCost = options.objective === "moves" ? walk[behind] + (outcome.heroStayed ? 0 : 1) : 1;
           successors.push([
             { boulders: outcome.boulders, openTraps: outcome.openTraps, player: outcome.player },
             from * 4 + direction,
@@ -651,7 +678,7 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
       setOccupied(state, 0);
       if (seenCheaper) return;
       if (left >= UNREACHABLE && !options.disablePruning) return;
-      const bound = left >= UNREACHABLE ? 0 : left;
+      const bound = left >= UNREACHABLE ? 0 : boundFor(left, state.openTraps);
       if (cost + bound >= costToBeat()) return;
       bestG.set(key, cost);
       const node = keys.length;
@@ -712,11 +739,12 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
       const index = ORTHOGONAL_KEYS.indexOf(direction);
       setOccupied(state, 1);
       walkDistances(board, state, occupied, walk);
-      moves += walk[from - board.orthogonal[index]] + 1;
       const outcome = push(board, state, occupied, from, index)!;
+      moves += walk[from - board.orthogonal[index]] + (outcome.heroStayed ? 0 : 1);
       setOccupied(state, 0);
       state = { boulders: outcome.boulders, openTraps: outcome.openTraps, player: outcome.player };
     }
     return moves;
   }
 }
+
