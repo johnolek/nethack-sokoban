@@ -7,7 +7,7 @@ import { hintLevel } from "../src/game/hint.ts";
 import { findLevel } from "../src/game/level.ts";
 import { pushListSteps } from "../src/game/solution.ts";
 import type { Objective, SolverPush, SolverSolution } from "../src/solver/solver.ts";
-import { runSolver, savedResult, savedSolutions, saveResult, solverLevel, wikiPushes, type Phase } from "./solver-files.ts";
+import { exitUnlessMemoryFits, runSolver, savedResult, savedSolutions, saveResult, solverLevel, wikiPushes, type Phase } from "./solver-files.ts";
 
 const [levelId, objectiveArgument, seconds = "120", memory = "8000", firstK = "30", kStep = "30", threadsArgument] =
   process.argv.slice(2);
@@ -18,6 +18,7 @@ if (!gameLevel || (objective !== "pushes" && objective !== "moves")) {
   process.exit(1);
 }
 const threads = threadsArgument === undefined ? undefined : Number(threadsArgument);
+exitUnlessMemoryFits(Number(memory));
 
 function cost(counts: { pushCount: number; moveCount: number }): number {
   return objective === "pushes" ? counts.pushCount : counts.moveCount;

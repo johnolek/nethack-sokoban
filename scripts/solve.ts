@@ -4,7 +4,7 @@
 // 3@1 is weight 3 with boulders kept within 1 square of where a known solution's boulders rested.
 // Without threads the search uses every core. The memory is shared between them.
 import type { Objective } from "../src/solver/solver.ts";
-import { phasesFrom, runSolver, savedResult, savedSolutions, saveResult, solverLevel, wikiPushes } from "./solver-files.ts";
+import { exitUnlessMemoryFits, phasesFrom, runSolver, savedResult, savedSolutions, saveResult, solverLevel, wikiPushes } from "./solver-files.ts";
 
 const [levelId, objectiveArgument, secondsArgument = "3600", memoryArgument = "8000", phasesArgument = "5,3,2,1.5,1", threadsArgument] =
   process.argv.slice(2);
@@ -13,6 +13,7 @@ if (!levelId || (objective !== "pushes" && objective !== "moves")) {
   console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [phases] [threads]");
   process.exit(1);
 }
+exitUnlessMemoryFits(Number(memoryArgument));
 
 const result = await runSolver(
   {

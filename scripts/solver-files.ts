@@ -1,7 +1,8 @@
 // What the solve scripts share: the saved result files, and a run of the Rust solver.
 // Build the solver first: cargo build --release --manifest-path solver-rs/Cargo.toml
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { constants, setPriority, totalmem } from "node:os";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { DIRECTION_STEPS, initialState, step } from "../src/game/engine.ts";
@@ -11,6 +12,28 @@ import type { Objective, SolverLevel, SolverPush, SolverResult, SolverSolution }
 
 const BINARY = fileURLToPath(new URL("../solver-rs/target/release/sokoban-solver", import.meta.url));
 const SOLVED_DIRECTORY = new URL("../src/game/solved/", import.meta.url);
+
+// A run may bring the memory in use on this machine up to this share. Past it a Mac swaps, freezes and can crash.
+const MOST_MEMORY_SHARE = 0.75;
+
+/** Megabytes every process on this machine holds right now */
+function megabytesInUse(): number {
+  const kilobytes = execFileSync("ps", ["-Ao", "rss="], { encoding: "utf8" });
+  return kilobytes.split("\n").reduce((sum, line) => sum + Number(line), 0) / 1024;
+}
+
+/** Ends the script when solver runs with this much memory in total would crowd the machine */
+export function exitUnlessMemoryFits(megabytes: number): void {
+  const machine = totalmem() / 2 ** 20;
+  const inUse = megabytesInUse();
+  const most = Math.max(0, Math.floor(machine * MOST_MEMORY_SHARE - inUse));
+  if (megabytes <= most) return;
+  console.error(
+    `${megabytes} MB is too much: ${Math.round(inUse)} MB of this machine's ${Math.round(machine)} MB is already in use. ` +
+      `Ask for at most ${most} MB in total.`,
+  );
+  process.exit(1);
+}
 
 export interface Phase {
   weight: number;
@@ -23,6 +46,7 @@ export interface SolveRequest {
   objective: Objective;
   solutionCount: number;
   timeLimitSeconds: number;
+  /** The most the solver may hold: its tables and its lists of waiting positions together */
   memoryMegabytes: number;
   /** Left out, the solver uses every core */
   threads?: number;
@@ -85,6 +109,8 @@ export function saveResult(levelId: string, objective: Objective, result: Solver
 export async function runSolver(request: SolveRequest, onResult: (result: SolverResult) => void): Promise<SolverResult> {
   if (!existsSync(BINARY)) throw new Error("no Rust solver binary; run cargo build --release in solver-rs");
   const solver = spawn(BINARY, ["solve"], { stdio: ["pipe", "pipe", "inherit"] });
+  // The search keeps every core busy. At the lowest priority the rest of the machine stays responsive.
+  if (solver.pid !== undefined) setPriority(solver.pid, constants.priority.PRIORITY_LOW);
   solver.stdin.end(JSON.stringify(request));
   let last: SolverResult | null = null;
   for await (const line of createInterface({ input: solver.stdout })) {

@@ -7,10 +7,12 @@ import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Objective, SolverLevel, SolverResult } from "../src/solver/solver.ts";
+import { exitUnlessMemoryFits } from "./solver-files.ts";
 
 const [seconds = "600", memory = "6000", jobsAtOnce = "2", phases = "5,3,2,1.5,1", objectivesArgument = "pushes,moves"] =
   process.argv.slice(2);
 const objectives = objectivesArgument.split(",") as Objective[];
+exitUnlessMemoryFits(Number(memory) * Number(jobsAtOnce));
 const levels = JSON.parse(readFileSync(new URL("../src/game/levels.json", import.meta.url), "utf8")) as SolverLevel[];
 const solveScript = fileURLToPath(new URL("./solve.ts", import.meta.url));
 const endingsScript = fileURLToPath(new URL("./solve-endings.ts", import.meta.url));
