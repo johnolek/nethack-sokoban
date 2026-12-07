@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 dist
+solver-rs/target
 dist-ssr
 *.local
 
