@@ -25,6 +25,7 @@
   import { PLAYBACK_SPEEDS, SolutionPlayback } from "./game/playback.svelte";
   import { Run } from "./game/run.svelte";
   import { solutionChoices, type SolutionChoice } from "./game/choices";
+  import { firstHopelessState, isHopeless } from "./game/hopeless";
   import {
     loadAttempt,
     loadDrawing,
@@ -103,6 +104,10 @@
   let confirming = $state(false);
 
   let message = $derived(messageFor(attempt.lastEvent));
+  let hopeless = $derived(isHopeless(level, attempt.current));
+  let trapName = $derived(level.traps.some((trap) => trap.kind === "pit") ? "pit" : "hole");
+  // The board count where the level first became unsolvable, to undo back past it
+  let brokenAt = $derived(hopeless ? firstHopelessState(level, attempt.states) : null);
   let pushDirections = $derived(
     DIRECTIONS.filter((direction) => {
       const result = step(level, attempt.current, levelDirection(flip, direction));
@@ -412,6 +417,15 @@
           )}, {countText(activeRun.totalPushes(), "push", "pushes")}.
         </p>
       </div>
+    {:else if brokenAt !== null}
+      <div class="warning" in:fade={{ duration: fadeMs }}>
+        <p>This level can no longer be solved. Too few boulders can still reach a {trapName}.</p>
+        {#if !activeRun && brokenAt > 0}
+          <button type="button" class="action" onclick={() => attempt.undoTo(brokenAt!)}>
+            <IconArrowBackUp size={18} /> Undo to before push {attempt.states[brokenAt].pushes}
+          </button>
+        {/if}
+      </div>
     {:else if activeRun && attempt.solved}
       <p class="solved" in:fade={{ duration: fadeMs }}>Head up the stairs.</p>
     {:else if !activeRun && attempt.solved}
@@ -676,6 +690,18 @@
     margin: 0.25rem 0;
     padding: 0;
     list-style: none;
+  }
+
+  .warning {
+    color: var(--warning);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .warning .action {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
 
   .solved {

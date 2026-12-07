@@ -751,3 +751,27 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
   }
 }
 
+
+// Each level's lone-boulder distances, worked out once
+const hopelessnessBoards = new WeakMap<SolverLevel, { board: Board; distances: Int32Array; allTraps: number }>();
+
+/**
+ * True only when the position certainly cannot be solved: fewer usable boulders remain than open
+ * pits and holes. Doors count as open, since the hero can open them, so a door never causes a false alarm.
+ */
+export function provablyUnsolvable(level: SolverLevel, boulders: number[], openTraps: number): boolean {
+  let prepared = hopelessnessBoards.get(level);
+  if (!prepared) {
+    const board = new Board({ ...level, rows: level.rows.map((row) => row.replace(/\+/g, ".")) });
+    const allTraps = level.traps.reduce((mask, trap) => {
+      const bit = board.trapBit[trap.y * board.width + trap.x];
+      return bit >= 0 ? mask | (1 << bit) : mask;
+    }, 0);
+    prepared = { board, distances: loneBoulderDistances(board, allTraps), allTraps };
+    hopelessnessBoards.set(level, prepared);
+  }
+  const occupied = new Uint8Array(prepared.board.size);
+  for (const cell of boulders) occupied[cell]++;
+  const left = pushesLeftAtLeast(prepared.board, boulders, openTraps, prepared.distances, occupied, true);
+  return left >= UNREACHABLE;
+}

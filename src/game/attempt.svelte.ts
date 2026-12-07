@@ -66,6 +66,16 @@ export class Attempt {
     this.frames = null;
   }
 
+  /** Goes back to the board after `stateCount - 1` actions in one step, counted as one undo */
+  undoTo(stateCount: number): void {
+    if (stateCount < 1 || stateCount >= this.states.length) return;
+    this.states = this.states.slice(0, stateCount);
+    this.actions = this.actions.slice(0, stateCount - 1);
+    this.undos += 1;
+    this.lastEvent = null;
+    this.frames = null;
+  }
+
   restart(): void {
     this.states = [initialState(this.level)];
     this.actions = [];
