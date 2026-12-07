@@ -30,10 +30,10 @@ pub enum Lookup {
 }
 
 impl Table {
-    /// As many slots as fit in `memory_bytes`, each holding a key of `key_bytes`
-    pub fn new(key_bytes: usize, memory_bytes: usize) -> Table {
+    /// As many slots as fit in `memory_bytes`, up to `most_slots`, each holding a key of `key_bytes`
+    pub fn new(key_bytes: usize, memory_bytes: usize, most_slots: usize) -> Table {
         let record_bytes = key_bytes + PARENT_BYTES + COST_BYTES + BOUND_BYTES;
-        let slots = (memory_bytes / record_bytes).clamp(1024, NO_PARENT as usize);
+        let slots = (memory_bytes / record_bytes).clamp(1024, most_slots);
         // Zeroed memory, which the system hands over only as slots are written. A zero cost field marks an empty slot.
         let records = vec![0u8; slots * record_bytes];
         Table { key_bytes, record_bytes, slots, records, stored: 0 }
@@ -41,6 +41,10 @@ impl Table {
 
     pub fn record_bytes(&self) -> usize {
         self.record_bytes
+    }
+
+    pub fn slots(&self) -> usize {
+        self.slots
     }
 
     pub fn stored(&self) -> usize {
@@ -149,7 +153,7 @@ impl Table {
     }
 }
 
-fn hash(key: &[u8]) -> u64 {
+pub fn hash(key: &[u8]) -> u64 {
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     for chunk in key.chunks(8) {
         let mut word = [0u8; 8];
@@ -166,7 +170,7 @@ mod tests {
 
     #[test]
     fn finds_what_it_stored_among_colliding_keys() {
-        let mut table = Table::new(3, 1024 * 11);
+        let mut table = Table::new(3, 1024 * 11, 1024);
         for number in 0..800u32 {
             let key = [number as u8, (number >> 8) as u8, 7];
             let Lookup::Vacant(slot) = table.lookup(&key) else { panic!("{number} was stored twice") };
@@ -185,7 +189,7 @@ mod tests {
 
     #[test]
     fn a_cheaper_path_reopens_an_expanded_position() {
-        let mut table = Table::new(2, 1024 * 10);
+        let mut table = Table::new(2, 1024 * 10, 1024);
         let Lookup::Vacant(slot) = table.lookup(&[1, 2]) else { panic!("an empty table held the key") };
         table.insert(slot, &[1, 2], NO_PARENT, 9, 4);
         table.mark_expanded(slot);

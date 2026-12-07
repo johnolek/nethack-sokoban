@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { isSolved } from "../game/engine";
 import { LEVELS, type Level } from "../game/level";
-import type { Objective, SolverResult } from "./solver";
+import type { Objective, SolverResult, SolverSolution } from "./solver";
 import { engineOptimum, randomPositions, reachablePositions, replay, SMALL_LEVELS, type EnginePosition } from "./spec-helpers";
 
 // Built by `npm test` before the specs run
@@ -32,8 +32,8 @@ function rustPushes(level: Level, positions: EnginePosition[]): string[][] {
 }
 
 /** The Rust solver's final result: the last line it writes */
-function rustSolve(level: Level, objective: Objective, disablePruning: boolean): SolverResult {
-  const request = { level, objective, solutionCount: 1, timeLimitSeconds: 30, memoryMegabytes: 64, phases: [{ weight: 1 }], disablePruning };
+function rustSolve(level: Level, objective: Objective, disablePruning: boolean, threads: number): SolverResult {
+  const request = { level, objective, solutionCount: 1, timeLimitSeconds: 30, memoryMegabytes: 64, phases: [{ weight: 1 }], disablePruning, threads };
   const lines = rustSolver("solve", JSON.stringify(request)).trimEnd().split("\n");
   return JSON.parse(lines[lines.length - 1]) as SolverResult;
 }
@@ -42,18 +42,18 @@ describe("the Rust solver", () => {
   for (const [name, level] of Object.entries(SMALL_LEVELS)) {
     for (const objective of ["pushes", "moves"] as Objective[]) {
       it(`matches a brute-force engine search on ${name} for fewest ${objective}`, () => {
-        const result = rustSolve(level, objective, false);
-        const unpruned = rustSolve(level, objective, true);
+        const result = rustSolve(level, objective, false, 3);
+        const unpruned = rustSolve(level, objective, true, 1);
         expect(result.timedOut).toBe(false);
-        expect(unpruned.solutions[0].pushCount).toBe(result.solutions[0].pushCount);
-        expect(unpruned.solutions[0].moveCount).toBe(result.solutions[0].moveCount);
         const best = result.solutions[0];
         const finalState = replay(level, best.pushes);
         expect(isSolved(finalState)).toBe(true);
         expect(finalState.pushes).toBe(best.pushCount);
         expect(finalState.moves).toBe(best.moveCount);
-        const claimed = objective === "pushes" ? best.pushCount : best.moveCount;
-        expect(claimed).toBe(engineOptimum(level, objective));
+        const cost = (solution: SolverSolution) => (objective === "pushes" ? solution.pushCount : solution.moveCount);
+        expect(cost(best)).toBe(engineOptimum(level, objective));
+        // Two searches may find different solutions of the same cost
+        expect(cost(unpruned.solutions[0])).toBe(cost(best));
         expect(result.lowerBound).toBe(objective === "pushes" ? best.pushCount : 0);
       });
     }

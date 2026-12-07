@@ -43,18 +43,11 @@ impl Random {
     }
 }
 
-/// A small walled room with a few inner walls, boulders and traps scattered over it
+/// A small walled room with boulders and traps scattered over it and a few inner walls
 pub fn random_level(random: &mut Random) -> Level {
     let width = 4 + random.below(4);
     let height = 3 + random.below(3);
     let mut picture = vec![vec!['.'; width]; height];
-    for row in picture.iter_mut() {
-        for symbol in row.iter_mut() {
-            if random.below(6) == 0 {
-                *symbol = '-';
-            }
-        }
-    }
     let boulders = 2 + random.below(3);
     let traps = 1 + random.below(boulders);
     let rolling = random.below(3) / 2;
@@ -62,6 +55,7 @@ pub fn random_level(random: &mut Random) -> Level {
     symbols.extend(std::iter::repeat('0').take(boulders));
     symbols.extend((0..traps).map(|index| if index % 2 == 0 { '^' } else { ':' }));
     symbols.extend(std::iter::repeat('*').take(rolling));
+    // The smallest room has twelve squares and at most ten symbols go in, so a free square always turns up
     for symbol in symbols {
         loop {
             let x = random.below(width);
@@ -69,6 +63,13 @@ pub fn random_level(random: &mut Random) -> Level {
             if picture[y][x] == '.' {
                 picture[y][x] = symbol;
                 break;
+            }
+        }
+    }
+    for row in picture.iter_mut() {
+        for symbol in row.iter_mut() {
+            if *symbol == '.' && random.below(6) == 0 {
+                *symbol = '-';
             }
         }
     }

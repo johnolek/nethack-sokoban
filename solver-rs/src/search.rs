@@ -1,18 +1,18 @@
 //! Searches for the fewest pushes or moves that fill every pit and hole.
 //! Each phase is an A* search that trusts the lower bound `weight` times over.
+//!
+//! Threads share the work by position (`worker.rs`) and run in rounds. A round expands positions of
+//! the lowest priority open anywhere, then this module hands over the mail. A higher priority
+//! starts only when none is left at the current one. That order is what proves the lower bound.
 
 use std::time::{Duration, Instant};
 
 use crate::board::{Board, Cell, Walk};
-use crate::bound::Bound;
 use crate::level::Level;
-use crate::open_list::OpenList;
+use crate::packing::Packing;
 use crate::position::Position;
-use crate::table::{Lookup, Table, NO_PARENT};
-
-const NO_BOULDER: u8 = u8::MAX;
-const NO_COST: u32 = u32::MAX;
-const EXPANSIONS_BETWEEN_CLOCK_CHECKS: u64 = 1 << 14;
+use crate::table::{Table, NO_PARENT};
+use crate::worker::{move_boulder, Round, Shared, Worker, MOST_EXPANSIONS_IN_A_ROUND, NO_COST};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Objective {
@@ -28,6 +28,7 @@ pub struct Options {
     /// The search phases in order, sharing the time
     pub phases: Vec<Phase>,
     pub memory_bytes: usize,
+    pub threads: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -84,118 +85,60 @@ struct PhaseEnd {
     lowest_bound: u32,
 }
 
-/// Turns a position into a table key: each boulder's floor number in order, the open traps, the hero's floor number
-struct Packing {
-    floor_number: Vec<u8>,
-    floor_cells: Vec<Cell>,
-    boulder_count: usize,
-    trap_bytes: usize,
-}
-
-impl Packing {
-    fn new(board: &Board, boulder_count: usize) -> Result<Packing, String> {
-        let floor_cells: Vec<Cell> = (0..board.size).filter(|&cell| !board.solid[cell] && !board.door[cell]).collect();
-        if floor_cells.len() > NO_BOULDER as usize {
-            return Err(format!("{} floor squares do not fit a one-byte square number", floor_cells.len()));
-        }
-        let mut floor_number = vec![NO_BOULDER; board.size];
-        for (number, &cell) in floor_cells.iter().enumerate() {
-            floor_number[cell] = number as u8;
-        }
-        let trap_bytes = (board.all_traps.count_ones() as usize).div_ceil(8);
-        Ok(Packing { floor_number, floor_cells, boulder_count, trap_bytes })
-    }
-
-    fn key_bytes(&self) -> usize {
-        self.boulder_count + self.trap_bytes + 1
-    }
-
-    fn pack(&self, boulders: &[Cell], open_traps: u32, hero: Cell, key: &mut [u8]) {
-        for (index, byte) in key[..self.boulder_count].iter_mut().enumerate() {
-            *byte = boulders.get(index).map_or(NO_BOULDER, |&cell| self.floor_number[cell]);
-        }
-        let traps = &open_traps.to_le_bytes()[..self.trap_bytes];
-        key[self.boulder_count..self.boulder_count + self.trap_bytes].copy_from_slice(traps);
-        key[self.boulder_count + self.trap_bytes] = self.floor_number[hero];
-    }
-
-    fn unpack(&self, key: &[u8], boulders: &mut Vec<Cell>) -> (u32, Cell) {
-        boulders.clear();
-        for &number in &key[..self.boulder_count] {
-            if number != NO_BOULDER {
-                boulders.push(self.floor_cells[number as usize]);
-            }
-        }
-        let mut traps = [0u8; 4];
-        traps[..self.trap_bytes].copy_from_slice(&key[self.boulder_count..self.boulder_count + self.trap_bytes]);
-        let hero = self.floor_cells[key[self.boulder_count + self.trap_bytes] as usize];
-        (u32::from_le_bytes(traps), hero)
-    }
-}
-
 pub struct Search<'a> {
     board: &'a Board,
     options: Options,
     start: Position,
-    packing: Packing,
-    table: Table,
-    open: OpenList,
-    bound: Bound<'a>,
+    shared: Shared<'a>,
+    workers: Vec<Worker<'a>>,
+    /// `inboxes[to][from]` is the mail one worker wrote for another in the latest round
+    inboxes: Vec<Vec<Vec<u8>>>,
     /// The best solution for each set of plugged boulders, kept across phases
     kept: Vec<Solution>,
     expanded: u64,
-    phase: Phase,
-    /// The phase's weight, doubled so 1.5 stays a whole number
-    doubled_weight: usize,
-    /// Where the phase lets a boulder rest. Empty when it may rest anywhere.
-    may_rest: Vec<bool>,
-    /// A path must cost less than this to be worth following
-    cost_to_beat: u32,
     /// No solution costs fewer pushes than this. It only rises.
     lower_bound: u32,
-    /// The lowest cost plus bound among positions the full table turned away in this phase
-    lowest_turned_away: u32,
-    occupied: Vec<u8>,
-    walk: Walk,
-    child_walk: Walk,
-    boulders: Vec<Cell>,
-    child_boulders: Vec<Cell>,
-    key: Vec<u8>,
 }
 
 impl<'a> Search<'a> {
     pub fn new(board: &'a Board, level: &Level, options: Options) -> Result<Search<'a>, String> {
         let start = Position::start(board, level);
         let packing = Packing::new(board, start.boulders.len())?;
-        let table = Table::new(packing.key_bytes(), options.memory_bytes);
-        let key = vec![0u8; packing.key_bytes()];
+        let threads = options.threads.max(1);
+        // A position names its parent by one number across all tables, and one value means "no parent"
+        let most_slots = (NO_PARENT as usize - 1) / threads;
+        let mut workers = Vec::new();
+        for index in 0..threads {
+            let table = Table::new(packing.key_bytes(), options.memory_bytes / threads, most_slots);
+            workers.push(Worker::new(board, index, threads, table, packing.key_bytes()));
+        }
+        let shared = Shared {
+            board,
+            packing,
+            objective: options.objective,
+            detect_stuck: options.detect_stuck,
+            worker_count: threads,
+            slots_per_worker: workers[0].table.slots(),
+        };
         Ok(Search {
             board,
             options,
             start,
-            packing,
-            table,
-            open: OpenList::new(),
-            bound: Bound::new(board),
+            shared,
+            workers,
+            inboxes: vec![vec![Vec::new(); threads]; threads],
             kept: Vec::new(),
             expanded: 0,
-            phase: Phase { weight: 1.0, vicinity: None },
-            doubled_weight: 2,
-            may_rest: Vec::new(),
-            cost_to_beat: NO_COST,
             lower_bound: 0,
-            lowest_turned_away: NO_COST,
-            occupied: vec![0; board.size],
-            walk: Walk::new(board),
-            child_walk: Walk::new(board),
-            boulders: Vec::new(),
-            child_boulders: Vec::new(),
-            key,
         })
     }
 
     pub fn bytes_per_position(&self) -> usize {
-        self.table.record_bytes()
+        self.workers[0].table.record_bytes()
+    }
+
+    pub fn threads(&self) -> usize {
+        self.workers.len()
     }
 
     /// Replays a known solution, such as the wiki's, and keeps it when every push is legal and it solves the level.
@@ -246,59 +189,61 @@ impl<'a> Search<'a> {
     }
 
     /// Weighted phases look for runners-up too, so they follow paths that beat the worst solution kept.
-    /// The last phase only has to prove the best one.
-    fn refresh_cost_to_beat(&mut self) {
-        if self.phase.weight == 1.0 {
-            self.cost_to_beat = self.best_cost();
-            return;
+    /// A weight 1 phase only has to prove the best one.
+    fn cost_to_beat(&self, phase: Phase) -> u32 {
+        if phase.weight == 1.0 {
+            return self.best_cost();
         }
         let mut costs: Vec<u32> = self.kept.iter().map(|solution| solution.cost).collect();
         costs.sort_unstable();
-        self.cost_to_beat = costs.get(self.options.solution_count - 1).copied().unwrap_or(NO_COST);
-    }
-
-    fn priority(&self, cost: u32, bound: u32) -> usize {
-        2 * cost as usize + self.doubled_weight * bound as usize
+        costs.get(self.options.solution_count - 1).copied().unwrap_or(NO_COST)
     }
 
     fn run_phase(&mut self, phase: Phase, deadline: Instant, events: &mut dyn Events) -> PhaseEnd {
-        self.phase = phase;
-        self.doubled_weight = (phase.weight * 2.0).round() as usize;
-        self.may_rest = phase.vicinity.map_or(Vec::new(), |vicinity| self.squares_near_solutions(vicinity));
-        self.refresh_cost_to_beat();
-        self.table.clear();
-        self.open.clear();
-        self.lowest_turned_away = NO_COST;
-        self.store_start();
-        while let Some((priority, slot)) = self.open.pop() {
-            if !self.is_live(priority, slot) {
-                continue;
+        let doubled_weight = (phase.weight * 2.0).round() as usize;
+        let may_rest = phase.vicinity.map_or(Vec::new(), |vicinity| self.squares_near_solutions(vicinity));
+        for worker in &mut self.workers {
+            worker.start_phase();
+        }
+        for mail in self.inboxes.iter_mut().flatten() {
+            mail.clear();
+        }
+        let mut cost_to_beat = self.cost_to_beat(phase);
+        let most_expansions = MOST_EXPANSIONS_IN_A_ROUND;
+        self.store_start(&Round { doubled_weight, may_rest: &may_rest, cost_to_beat, layer: 0, most_expansions });
+        let mut layer = 0;
+        loop {
+            let round = Round { doubled_weight, may_rest: &may_rest, cost_to_beat, layer, most_expansions };
+            self.run_round(&round);
+            let expanded_in_round: u64 = self.workers.iter().map(|worker| worker.expanded).sum();
+            self.expanded += expanded_in_round;
+            let mail_bytes = self.deliver_mail();
+            self.keep_goals(events);
+            cost_to_beat = self.cost_to_beat(phase);
+
+            let table_is_full = self.workers.iter().any(|worker| worker.lowest_turned_away != NO_COST);
+            if table_is_full || Instant::now() > deadline {
+                match self.lowest_waiting_bound(&round) {
+                    Some(lowest_bound) => return PhaseEnd { exhausted: false, lowest_bound },
+                    None => break,
+                }
             }
-            let lowest_bound = self.table.cost(slot) as u32 + self.table.bound(slot) as u32;
-            if lowest_bound >= self.cost_to_beat {
-                // At weight 1 the open list is in this order, so nothing left can pay off either
-                if phase.weight == 1.0 {
+            if expanded_in_round == 0 && mail_bytes == 0 {
+                let next_layer = self.workers.iter_mut().filter_map(|worker| worker.lowest_open_priority()).min();
+                let Some(next_layer) = next_layer else { break };
+                // At weight 1 a priority is twice the cost plus bound, so nothing left can pay off
+                if phase.weight == 1.0 && (next_layer / 2) as u32 >= cost_to_beat {
                     break;
                 }
-                continue;
-            }
-            if phase.proves_lower_bound(self.options.objective) && lowest_bound > self.lower_bound {
-                self.lower_bound = lowest_bound;
-                events.improved(&self.outcome(true));
-            }
-            if self.expanded % EXPANSIONS_BETWEEN_CLOCK_CHECKS == 0 {
-                events.progress(phase, self.expanded, self.table.stored(), lowest_bound);
-                if Instant::now() > deadline {
-                    self.open.push(priority, slot);
-                    return PhaseEnd { exhausted: false, lowest_bound: self.lowest_open_bound() };
+                layer = next_layer;
+                let proven = (layer / 2) as u32;
+                if phase.proves_lower_bound(self.options.objective) && proven > self.lower_bound {
+                    self.lower_bound = proven;
+                    events.improved(&self.outcome(true));
                 }
             }
-            self.table.mark_expanded(slot);
-            self.expanded += 1;
-            self.expand(slot, events);
-            if self.lowest_turned_away != NO_COST {
-                return PhaseEnd { exhausted: false, lowest_bound: self.lowest_open_bound().min(self.lowest_turned_away) };
-            }
+            let stored = self.workers.iter().map(|worker| worker.table.stored()).sum();
+            events.progress(phase, self.expanded, stored, (layer / 2) as u32);
         }
         let best = self.best_cost();
         // With nothing left to search and no solution, the level cannot be solved and no bound says more
@@ -306,140 +251,139 @@ impl<'a> Search<'a> {
         PhaseEnd { exhausted: true, lowest_bound }
     }
 
-    /// An open-list entry is out of date once its position was expanded or reached more cheaply
-    fn is_live(&self, priority: usize, slot: u32) -> bool {
-        !self.table.is_expanded(slot) && self.priority(self.table.cost(slot) as u32, self.table.bound(slot) as u32) == priority
+    /// The lowest cost plus bound among positions not yet expanded, or None when none is left.
+    /// No solution still to be found costs less. Only a weight 1 phase reads it, where a priority is twice that sum.
+    fn lowest_waiting_bound(&mut self, round: &Round) -> Option<u32> {
+        // A position still in the mail has no priority until its owner stores it
+        self.run_round(&Round { most_expansions: 0, ..*round });
+        let lowest_open = self.workers.iter_mut().filter_map(|worker| worker.lowest_open_priority()).min();
+        let lowest_open = lowest_open.map(|priority| (priority / 2) as u32);
+        let turned_away = self.workers.iter().map(|worker| worker.lowest_turned_away).min().filter(|&bound| bound != NO_COST);
+        match (lowest_open, turned_away) {
+            (Some(open), Some(turned_away)) => Some(open.min(turned_away)),
+            (open, turned_away) => open.or(turned_away),
+        }
     }
 
-    /// The smallest cost plus bound among positions still waiting: no solution still to be found costs less.
-    /// Only the weight 1 phase reads it, where a priority is twice that sum.
-    fn lowest_open_bound(&self) -> u32 {
-        let lowest = self.open.lowest_live(|priority, slot| self.is_live(priority, slot));
-        lowest.map_or(self.best_cost(), |priority| (priority / 2) as u32)
-    }
-
-    fn store_start(&mut self) {
-        let start = self.start.clone();
-        if start.open_traps == 0 {
+    fn store_start(&mut self, round: &Round) {
+        if self.start.open_traps == 0 {
             return;
         }
-        start.occupy(&mut self.occupied);
-        self.child_boulders.clone_from(&start.boulders);
-        self.store(NO_PARENT, start.open_traps, start.hero, 0);
-        start.vacate(&mut self.occupied);
+        let key_hero = self.key_hero(&self.start);
+        let mut key = vec![0u8; self.shared.packing.key_bytes()];
+        self.shared.packing.pack(&self.start.boulders, self.start.open_traps, key_hero, &mut key);
+        let owner = self.shared.owner(&key);
+        self.workers[owner].store(&self.shared, round, &key, NO_PARENT, 0);
     }
 
-    fn expand(&mut self, slot: u32, events: &mut dyn Events) {
-        let cost = self.table.cost(slot) as u32;
-        let mut boulders = std::mem::take(&mut self.boulders);
-        let (open_traps, hero) = self.packing.unpack(self.table.key(slot), &mut boulders);
-        for &cell in &boulders {
-            self.occupied[cell] += 1;
+    /// The hero square a position is stored under
+    fn key_hero(&self, position: &Position) -> Cell {
+        if self.options.objective == Objective::Moves {
+            return position.hero;
         }
-        self.board.walk_distances(hero, open_traps, &self.occupied, &mut self.walk);
-        for (index, &from) in boulders.iter().enumerate() {
-            // A pile lists its square once per boulder
-            if index > 0 && boulders[index - 1] == from {
-                continue;
-            }
-            for direction in 0..4 {
-                let behind = from.wrapping_add_signed(-self.board.steps[direction]);
-                if !self.walk.reaches(behind) {
-                    continue;
-                }
-                let Some(outcome) = self.board.push(&self.occupied, open_traps, from, direction) else { continue };
-                if !self.may_rest.is_empty() && outcome.rested_at.is_some_and(|rested_at| !self.may_rest[rested_at]) {
-                    continue;
-                }
-                let step_cost = match self.options.objective {
-                    Objective::Pushes => 1,
-                    Objective::Moves => self.walk.distances[behind] as u32 + u32::from(!outcome.hero_stayed),
-                };
-                if outcome.open_traps == 0 {
-                    if cost + step_cost < self.cost_to_beat {
-                        self.keep_solution_through(slot, (from, direction), cost + step_cost, events);
-                    }
-                    continue;
-                }
-                self.child_boulders.clone_from(&boulders);
-                move_boulder(&mut self.child_boulders, index, outcome.rested_at);
-                self.occupied[from] -= 1;
-                if let Some(rested_at) = outcome.rested_at {
-                    self.occupied[rested_at] += 1;
-                }
-                self.store(slot, outcome.open_traps, outcome.hero, cost + step_cost);
-                if let Some(rested_at) = outcome.rested_at {
-                    self.occupied[rested_at] -= 1;
-                }
-                self.occupied[from] += 1;
-            }
-        }
-        for &cell in &boulders {
-            self.occupied[cell] = 0;
-        }
-        self.boulders = boulders;
+        let mut occupied = vec![0u8; self.board.size];
+        let mut walk = Walk::new(self.board);
+        position.occupy(&mut occupied);
+        self.board.walk_distances(position.hero, position.open_traps, &occupied, &mut walk);
+        walk.representative()
     }
 
-    /// Stores the position in `child_boulders`, which `occupied` must match, unless it is known as cheap or cannot pay off
-    fn store(&mut self, parent: u32, open_traps: u32, hero: Cell, cost: u32) {
-        let key_hero = match self.options.objective {
-            // Pushes cost the same from anywhere the hero can walk to, so one square stands for the area
-            Objective::Pushes => {
-                self.board.walk_distances(hero, open_traps, &self.occupied, &mut self.child_walk);
-                self.child_walk.representative()
-            }
-            Objective::Moves => hero,
-        };
-        self.packing.pack(&self.child_boulders, open_traps, key_hero, &mut self.key);
-        match self.table.lookup(&self.key) {
-            Lookup::Found(slot) => {
-                let bound = self.table.bound(slot) as u32;
-                if self.table.cost(slot) as u32 <= cost || cost + bound >= self.cost_to_beat {
-                    return;
-                }
-                self.table.set_path(slot, parent, cost as u16);
-                self.open.push(self.priority(cost, bound), slot);
-            }
-            Lookup::Vacant(slot) => {
-                let detect_stuck = self.options.detect_stuck;
-                let left = self.bound.pushes_left(&self.child_boulders, open_traps, &self.occupied, detect_stuck);
-                if left.is_none() && detect_stuck {
-                    return;
-                }
-                let bound = left.map_or(0, |pushes| self.bound_for(pushes, open_traps));
-                if cost + bound >= self.cost_to_beat {
-                    return;
-                }
-                if self.table.is_full() {
-                    self.lowest_turned_away = self.lowest_turned_away.min(cost + bound);
-                    return;
-                }
-                self.table.insert(slot, &self.key, parent, cost as u16, bound as u16);
-                self.open.push(self.priority(cost, bound), slot);
-            }
-        }
-    }
-
-    /// Pushes out of a pile cost no step, so the moves bound allows each needed boulder one free push.
-    /// That is not proven to never overestimate, so moves results claim no lower bound.
-    fn bound_for(&self, pushes_left: u32, open_traps: u32) -> u32 {
-        match self.options.objective {
-            Objective::Pushes => pushes_left,
-            Objective::Moves => pushes_left.saturating_sub(open_traps.count_ones()),
-        }
-    }
-
-    /// `cost` is what the solution through `slot` and then `last_push` costs
-    fn keep_solution_through(&mut self, slot: u32, last_push: Push, cost: u32, events: &mut dyn Events) {
-        let mut pushes = self.pushes_to(slot);
-        pushes.push(last_push);
-        // A search that reaches the goal reaches it thousands of ways. Most plug the same boulders at no less cost.
-        let plugged_boulders = self.plugged_boulders(&pushes);
-        if self.kept.iter().any(|kept| kept.plugged_boulders == plugged_boulders && kept.cost <= cost) {
+    /// Every worker stores its mail and expands, each on its own thread
+    fn run_round(&mut self, round: &Round) {
+        let shared = &self.shared;
+        if self.workers.len() == 1 {
+            self.workers[0].run_round(shared, round, &self.inboxes[0]);
             return;
         }
-        let solution = self.replay(&pushes).expect("the search only makes legal pushes");
-        self.keep_if_distinct(solution, events);
+        std::thread::scope(|scope| {
+            for (worker, inbox) in self.workers.iter_mut().zip(&self.inboxes) {
+                scope.spawn(move || worker.run_round(shared, round, inbox));
+            }
+        });
+    }
+
+    /// Moves what each worker wrote for the others into their inboxes. Returns how many bytes that was.
+    fn deliver_mail(&mut self) -> usize {
+        let mut bytes = 0;
+        for (from, worker) in self.workers.iter_mut().enumerate() {
+            for (to, outbox) in worker.outboxes.iter_mut().enumerate() {
+                std::mem::swap(&mut self.inboxes[to][from], outbox);
+                bytes += self.inboxes[to][from].len();
+            }
+        }
+        bytes
+    }
+
+    fn keep_goals(&mut self, events: &mut dyn Events) {
+        for index in 0..self.workers.len() {
+            let goals = std::mem::take(&mut self.workers[index].goals);
+            for goal in &goals {
+                let mut pushes = self.pushes_to(goal.parent);
+                pushes.push(goal.last_push);
+                // A search that reaches the goal reaches it thousands of ways. Most plug the same boulders at no less cost.
+                let plugged_boulders = self.plugged_boulders(&pushes);
+                if self.kept.iter().any(|kept| kept.plugged_boulders == plugged_boulders && kept.cost <= goal.cost) {
+                    continue;
+                }
+                let solution = self.replay(&pushes).expect("the search only makes legal pushes");
+                self.keep_if_distinct(solution, events);
+            }
+            self.workers[index].goals = goals;
+        }
+    }
+
+    fn keep_if_distinct(&mut self, solution: Solution, events: &mut dyn Events) {
+        let same_plugs = self.kept.iter().position(|kept| kept.plugged_boulders == solution.plugged_boulders);
+        match same_plugs {
+            Some(index) if self.kept[index].cost <= solution.cost => return,
+            Some(index) => self.kept[index] = solution,
+            None => self.kept.push(solution),
+        }
+        events.improved(&self.outcome(true));
+    }
+
+    /// The pushes that lead from the start to a stored position
+    fn pushes_to(&self, position_number: u32) -> Vec<Push> {
+        let mut occupied = vec![0u8; self.board.size];
+        let mut pushes = Vec::new();
+        let mut child = position_number;
+        loop {
+            let (worker, slot) = self.shared.worker_and_slot(child);
+            let parent = self.workers[worker].table.parent(slot);
+            if parent == NO_PARENT {
+                break;
+            }
+            pushes.push(self.push_between(parent, child, &mut occupied));
+            child = parent;
+        }
+        pushes.reverse();
+        pushes
+    }
+
+    /// The push that turns one stored position into another. `occupied` is a grid of zeros.
+    fn push_between(&self, parent: u32, child: u32, occupied: &mut [u8]) -> Push {
+        let (parent_worker, parent_slot) = self.shared.worker_and_slot(parent);
+        let (child_worker, child_slot) = self.shared.worker_and_slot(child);
+        let mut parent_boulders = Vec::new();
+        let mut child_boulders = Vec::new();
+        let packing = &self.shared.packing;
+        let (parent_traps, _) = packing.unpack(self.workers[parent_worker].table.key(parent_slot), &mut parent_boulders);
+        let (child_traps, _) = packing.unpack(self.workers[child_worker].table.key(child_slot), &mut child_boulders);
+        let moved = first_missing(&parent_boulders, &child_boulders);
+        let from = parent_boulders[moved];
+        for &cell in &parent_boulders {
+            occupied[cell] += 1;
+        }
+        let direction = (0..4).find(|&direction| {
+            let Some(outcome) = self.board.push(occupied, parent_traps, from, direction) else { return false };
+            let mut pushed_boulders = parent_boulders.clone();
+            move_boulder(&mut pushed_boulders, moved, outcome.rested_at);
+            outcome.open_traps == child_traps && pushed_boulders == child_boulders
+        });
+        for &cell in &parent_boulders {
+            occupied[cell] = 0;
+        }
+        (from, direction.expect("a stored position is one push from its parent"))
     }
 
     /// Every square within `vicinity` squares, diagonals included, of where a kept solution's boulder stands at any time
@@ -503,58 +447,9 @@ impl<'a> Search<'a> {
         plugged_boulders
     }
 
-    fn keep_if_distinct(&mut self, solution: Solution, events: &mut dyn Events) {
-        let same_plugs = self.kept.iter().position(|kept| kept.plugged_boulders == solution.plugged_boulders);
-        match same_plugs {
-            Some(index) if self.kept[index].cost <= solution.cost => return,
-            Some(index) => self.kept[index] = solution,
-            None => self.kept.push(solution),
-        }
-        self.refresh_cost_to_beat();
-        events.improved(&self.outcome(true));
-    }
-
-    /// The pushes that lead from the start to a stored position
-    fn pushes_to(&self, slot: u32) -> Vec<Push> {
-        let mut occupied = vec![0u8; self.board.size];
-        let mut pushes = Vec::new();
-        let mut child = slot;
-        while self.table.parent(child) != NO_PARENT {
-            let parent = self.table.parent(child);
-            pushes.push(self.push_between(parent, child, &mut occupied));
-            child = parent;
-        }
-        pushes.reverse();
-        pushes
-    }
-
-    /// The push that turns one stored position into another. `occupied` is a grid of zeros.
-    fn push_between(&self, parent: u32, child: u32, occupied: &mut [u8]) -> Push {
-        let mut parent_boulders = Vec::new();
-        let mut child_boulders = Vec::new();
-        let (parent_traps, _) = self.packing.unpack(self.table.key(parent), &mut parent_boulders);
-        let (child_traps, _) = self.packing.unpack(self.table.key(child), &mut child_boulders);
-        let moved = first_missing(&parent_boulders, &child_boulders);
-        let from = parent_boulders[moved];
-        for &cell in &parent_boulders {
-            occupied[cell] += 1;
-        }
-        let direction = (0..4).find(|&direction| {
-            let Some(outcome) = self.board.push(occupied, parent_traps, from, direction) else { return false };
-            let mut pushed_boulders = parent_boulders.clone();
-            move_boulder(&mut pushed_boulders, moved, outcome.rested_at);
-            outcome.open_traps == child_traps && pushed_boulders == child_boulders
-        });
-        for &cell in &parent_boulders {
-            occupied[cell] = 0;
-        }
-        (from, direction.expect("a stored position is one push from its parent"))
-    }
-
     /// Plays the pushes from the start. None when one is illegal or pits and holes are left open.
     fn replay(&self, pushes: &[Push]) -> Option<Solution> {
         let board = self.board;
-        // The search's own grids hold the position being expanded
         let mut occupied = vec![0u8; board.size];
         let mut walk = Walk::new(board);
         let mut position = self.start.clone();
@@ -581,15 +476,6 @@ impl<'a> Search<'a> {
     }
 }
 
-/// Takes the boulder at `index` off the sorted list and, unless it plugged a trap, puts it where it rested
-fn move_boulder(boulders: &mut Vec<Cell>, index: usize, rested_at: Option<Cell>) {
-    boulders.remove(index);
-    if let Some(rested_at) = rested_at {
-        let sorted_place = boulders.partition_point(|&cell| cell < rested_at);
-        boulders.insert(sorted_place, rested_at);
-    }
-}
-
 /// Where the sorted list `before` holds a square that the sorted list `after` lacks
 fn first_missing(before: &[Cell], after: &[Cell]) -> usize {
     let mut after_index = 0;
@@ -603,4 +489,55 @@ fn first_missing(before: &[Cell], after: &[Cell]) -> usize {
         after_index += 1;
     }
     panic!("the lists hold the same squares");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle::{explore, random_level, Random};
+
+    struct Quiet;
+
+    impl Events for Quiet {
+        fn seed_replayed(&mut self, _accepted: bool, _cost: u32) {}
+        fn improved(&mut self, _outcome: &Outcome) {}
+        fn progress(&mut self, _phase: Phase, _expanded: u64, _stored: usize, _bound: u32) {}
+    }
+
+    fn fewest_pushes(board: &Board, level: &Level, threads: usize, detect_stuck: bool) -> Option<u32> {
+        let options = Options {
+            objective: Objective::Pushes,
+            solution_count: 1,
+            time_limit: Duration::from_secs(60),
+            detect_stuck,
+            phases: vec![Phase { weight: 1.0, vicinity: None }],
+            memory_bytes: 8 << 20,
+            threads,
+        };
+        let mut search = Search::new(board, level, options).expect("a sketch fits the key");
+        let outcome = search.run(&mut Quiet);
+        assert!(!outcome.timed_out);
+        let best = outcome.solutions.first().map(|solution| solution.pushes.len() as u32);
+        if let Some(best) = best {
+            assert_eq!(outcome.lower_bound, best);
+        }
+        best
+    }
+
+    #[test]
+    fn finds_the_fewest_pushes_on_random_levels_with_one_thread_and_with_several() {
+        let mut random = Random::new(4);
+        let mut solvable = 0;
+        for _ in 0..300 {
+            let level = random_level(&mut random);
+            let board = Board::new(&level).expect("a sketch has few traps");
+            let Some(explored) = explore(&board, &level, 200_000) else { continue };
+            let exact = explored.pushes_left[0];
+            solvable += usize::from(exact.is_some());
+            assert_eq!(fewest_pushes(&board, &level, 1, true), exact, "one thread on {:?}", level.rows);
+            assert_eq!(fewest_pushes(&board, &level, 3, true), exact, "three threads on {:?}", level.rows);
+            assert_eq!(fewest_pushes(&board, &level, 1, false), exact, "no stuck detection on {:?}", level.rows);
+        }
+        assert!(solvable > 50, "only {solvable} levels could be solved, too few to trust the check");
+    }
 }

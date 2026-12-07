@@ -23,20 +23,23 @@ impl OpenList {
         self.lowest = self.lowest.min(priority);
     }
 
-    pub fn pop(&mut self) -> Option<(usize, u32)> {
-        while self.lowest < self.buckets.len() {
-            if let Some(slot) = self.buckets[self.lowest].pop() {
-                return Some((self.lowest, slot));
-            }
+    /// The lowest priority with an entry waiting
+    pub fn lowest_priority(&mut self) -> Option<usize> {
+        while self.lowest < self.buckets.len() && self.buckets[self.lowest].is_empty() {
             // Hands the emptied bucket's memory back
             self.buckets[self.lowest] = Vec::new();
             self.lowest += 1;
         }
-        None
+        (self.lowest < self.buckets.len()).then_some(self.lowest)
     }
 
-    /// The lowest priority among the waiting entries that `is_live` accepts
-    pub fn lowest_live(&self, is_live: impl Fn(usize, u32) -> bool) -> Option<usize> {
-        (self.lowest..self.buckets.len()).find(|&priority| self.buckets[priority].iter().any(|&slot| is_live(priority, slot)))
+    /// Takes an entry whose priority is at most `highest`
+    pub fn pop(&mut self, highest: usize) -> Option<(usize, u32)> {
+        let priority = self.lowest_priority()?;
+        if priority > highest {
+            return None;
+        }
+        let slot = self.buckets[priority].pop()?;
+        Some((priority, slot))
     }
 }

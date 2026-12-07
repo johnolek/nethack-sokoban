@@ -4,11 +4,13 @@ mod level;
 mod open_list;
 #[cfg(test)]
 mod oracle;
+mod packing;
 mod position;
 mod search;
 mod solve;
 mod successors;
 mod table;
+mod worker;
 
 fn main() {
     let command = std::env::args().nth(1);

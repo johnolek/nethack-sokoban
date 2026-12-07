@@ -3,6 +3,7 @@
 // phases is as scripts/solve.ts takes it. objectives is pushes, moves or pushes,moves
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Objective, SolverLevel, SolverResult } from "../src/solver/solver.ts";
 
@@ -11,12 +12,13 @@ const [seconds = "600", memory = "6000", jobsAtOnce = "2", phases = "5,3,2,1.5,1
 const objectives = objectivesArgument.split(",") as Objective[];
 const levels = JSON.parse(readFileSync(new URL("../src/game/levels.json", import.meta.url), "utf8")) as SolverLevel[];
 const solveScript = fileURLToPath(new URL("./solve.ts", import.meta.url));
+const threadsPerJob = String(Math.max(1, Math.floor(availableParallelism() / Number(jobsAtOnce))));
 
 const jobs = levels.flatMap((level) => objectives.map((objective) => ({ levelId: level.id, objective })));
 
 async function runJobs(): Promise<void> {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
-    const solver = spawn("node", [solveScript, job.levelId, job.objective, seconds, memory, phases], { stdio: "inherit" });
+    const solver = spawn("node", [solveScript, job.levelId, job.objective, seconds, memory, phases, threadsPerJob], { stdio: "inherit" });
     const exitCode = await new Promise<number | null>((resolve) => solver.on("close", resolve));
     if (exitCode !== 0) console.error(`${job.levelId} ${job.objective}: stopped with exit code ${exitCode}`);
   }

@@ -1,6 +1,7 @@
 // Runs the Rust solver on one level and writes src/game/solved/<level>-<objective>.json.
 // Build it first: cargo build --release --manifest-path solver-rs/Cargo.toml
-// Run: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [phases]
+// Run: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [phases] [threads]
+// Without threads the search uses every core. The memory is shared between them.
 // phases is a comma list of search weights such as 5,3,2,1.5,1 that share the time.
 // 3@1 is weight 3 with boulders kept within 1 square of where a known solution's boulders rested.
 import { spawn } from "node:child_process";
@@ -12,11 +13,11 @@ import { findLevel } from "../src/game/level.ts";
 import { SOLUTIONS, solutionSteps } from "../src/game/solution.ts";
 import type { Objective, SolverLevel, SolverPush, SolverResult } from "../src/solver/solver.ts";
 
-const [levelId, objectiveArgument, secondsArgument = "3600", memoryArgument = "8000", phasesArgument = "5,3,2,1.5,1"] =
+const [levelId, objectiveArgument, secondsArgument = "3600", memoryArgument = "8000", phasesArgument = "5,3,2,1.5,1", threadsArgument] =
   process.argv.slice(2);
 const objective = objectiveArgument as Objective;
 if (!levelId || (objective !== "pushes" && objective !== "moves")) {
-  console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [phases]");
+  console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [phases] [threads]");
   process.exit(1);
 }
 
@@ -66,6 +67,7 @@ const request = {
   timeLimitSeconds: Number(secondsArgument),
   memoryMegabytes: Number(memoryArgument),
   phases: phasesArgument.split(",").map(phase),
+  threads: threadsArgument === undefined ? undefined : Number(threadsArgument),
   seeds: [wikiPushes(levelId), ...savedSolutions.map((solution) => solution.pushes)],
   provenLowerBound: savedResult(objective)?.lowerBound ?? 0,
 };

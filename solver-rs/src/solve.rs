@@ -19,6 +19,9 @@ struct Request {
     solution_count: usize,
     time_limit_seconds: f64,
     memory_megabytes: usize,
+    /// How many threads search at once. Left out, every core gets one.
+    #[serde(default)]
+    threads: Option<usize>,
     phases: Vec<PhaseLine>,
     #[serde(default)]
     disable_pruning: bool,
@@ -150,6 +153,7 @@ pub fn run() -> Result<(), String> {
         detect_stuck: !request.disable_pruning,
         phases: request.phases.iter().map(|phase| Phase { weight: phase.weight, vicinity: phase.vicinity }).collect(),
         memory_bytes: request.memory_megabytes * 1024 * 1024,
+        threads: request.threads.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |cores| cores.get())),
     };
     let mut search = Search::new(&board, &request.level, options)?;
     let mut reporter = Reporter {
@@ -160,7 +164,7 @@ pub fn run() -> Result<(), String> {
         last_progress: Instant::now(),
         rejected_seed: false,
     };
-    eprintln!("{}: {} bytes per stored position", reporter.label, search.bytes_per_position());
+    eprintln!("{}: {} bytes per stored position, {} threads", reporter.label, search.bytes_per_position(), search.threads());
     search.trust_lower_bound(request.proven_lower_bound);
     for seed in &request.seeds {
         let pushes = seed.iter().map(|push| seed_push(&board, push)).collect::<Result<Vec<Push>, String>>()?;
