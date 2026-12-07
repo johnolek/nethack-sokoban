@@ -3,7 +3,10 @@
 // weights is a comma list such as 5,3,2,1.5,1
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { getHeapStatistics } from "node:v8";
-import { solve, type Objective, type SolverLevel } from "../src/solver/solver.ts";
+import { DIRECTION_STEPS, initialState, step } from "../src/game/engine.ts";
+import { findLevel } from "../src/game/level.ts";
+import { SOLUTIONS, solutionSteps } from "../src/game/solution.ts";
+import { solve, type Objective, type SolverLevel, type SolverPush } from "../src/solver/solver.ts";
 
 const [levelId, objectiveArgument, secondsArgument = "3600", countArgument = "3", weightsArgument = "5,3,2,1.5,1"] =
   process.argv.slice(2);
@@ -21,7 +24,25 @@ if (!level) throw new Error(`no level ${levelId}`);
 const HEAP_SHARE_BEFORE_STOPPING = 0.8;
 const heapLimit = getHeapStatistics().heap_size_limit;
 
+/** The wiki solution as the solver writes pushes: each boulder's square before it moves */
+function wikiPushes(levelId: string): SolverPush[] {
+  const gameLevel = findLevel(levelId)!;
+  const width = gameLevel.rows[0].length;
+  let state = initialState(gameLevel);
+  const pushes: SolverPush[] = [];
+  for (const solutionStep of solutionSteps(gameLevel, SOLUTIONS[levelId])) {
+    for (const direction of solutionStep.walk) state = step(gameLevel, state, direction).state;
+    const move = DIRECTION_STEPS[solutionStep.push];
+    const boulder = state.player + move.dx + move.dy * width;
+    pushes.push({ x: boulder % width, y: Math.floor(boulder / width), direction: solutionStep.push as SolverPush["direction"] });
+    state = step(gameLevel, state, solutionStep.push).state;
+  }
+  return pushes;
+}
+
 const result = solve(level, {
+  seeds: [wikiPushes(levelId)],
+  onSeed: (accepted, cost) => console.log(`${levelId} ${objective}: wiki seed ${accepted ? `accepted at ${cost}` : "rejected"}`),
   objective,
   solutionCount: Number(countArgument),
   timeLimitSeconds: Number(secondsArgument),

@@ -1,4 +1,4 @@
-import levelData from "./levels.json";
+import levelData from "./levels.json" with { type: "json" };
 
 export type TrapKind = "pit" | "hole" | "rolling";
 

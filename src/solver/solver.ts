@@ -54,6 +54,9 @@ export interface SolveOptions {
   onSolution?: (cost: number, distinctFound: number) => void;
   /** Ends the current phase early, like running out of time. The caller uses it to watch memory. */
   shouldStop?: () => boolean;
+  /** Known solutions to start from, such as the wiki's. The search then keeps only better ones. */
+  seeds?: SolverPush[][];
+  onSeed?: (accepted: boolean, cost: number) => void;
 }
 
 const NONE = 0;
@@ -518,6 +521,8 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
   let timedOut = false;
   let lowerBound = 0;
 
+  for (const seed of options.seeds ?? []) addSeed(seed);
+
   // Greedier weights find solutions sooner. The last phase, at weight 1, proves the bound.
   for (const [index, weight] of weights.entries()) {
     const phasesLeft = weights.length - index;
@@ -554,6 +559,27 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
 
   function setOccupied(state: State, value: number): void {
     for (const cell of state.boulders) occupied[cell] = value;
+  }
+
+  /** Replays a known solution with this model and keeps it when every push is legal and it solves the level */
+  function addSeed(pushes: SolverPush[]): void {
+    let state = start;
+    for (const { x, y, direction } of pushes) {
+      const from = y * board.width + x;
+      const index = ORTHOGONAL_KEYS.indexOf(direction);
+      setOccupied(state, 1);
+      walkDistances(board, state, occupied, walk);
+      const outcome = occupied[from] && canStandBehind(board, walk, from, index) ? push(board, state, occupied, from, index) : null;
+      setOccupied(state, 0);
+      if (!outcome) {
+        options.onSeed?.(false, 0);
+        return;
+      }
+      state = { boulders: outcome.boulders, openTraps: outcome.openTraps, player: outcome.player };
+    }
+    const cost = options.objective === "moves" ? movesFor(pushes) : pushes.length;
+    options.onSeed?.(state.openTraps === 0, cost);
+    if (state.openTraps === 0) keepIfDistinct(pushes, cost);
   }
 
   function searchPhase(weight: number, deadline: number): { exhausted: boolean; lowestBound: number } {

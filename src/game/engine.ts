@@ -8,7 +8,7 @@ import {
   terrainAt,
   type Level,
   type TrapKind,
-} from "./level";
+} from "./level.ts";
 
 /** NetHack's movement keys, also used to record moves */
 export type Direction = "h" | "j" | "k" | "l" | "y" | "u" | "b" | "n";

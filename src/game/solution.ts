@@ -6,9 +6,9 @@ import {
   travelPath,
   type Direction,
   type GameState,
-} from "./engine";
-import { cellIndex, cellX, cellY, type Level } from "./level";
-import solutionData from "./solutions.json";
+} from "./engine.ts";
+import { cellIndex, cellX, cellY, type Level } from "./level.ts";
+import solutionData from "./solutions.json" with { type: "json" };
 
 /** A NetHackWiki walkthrough: boulders named by letter, then each letter's pushes in order */
 export interface WikiSolution {
