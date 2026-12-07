@@ -67,6 +67,8 @@ export type StepEvent =
   | {
       type: "pushed";
       rolled: boolean;
+      /** The squares a rolling boulder crossed, ending where it stopped or plugged a hole */
+      rollPath: number[];
       filled: TrapKind | null;
       brokeDoor: boolean;
       /** A second boulder on the square stayed put */
@@ -217,6 +219,7 @@ function push(level: Level, state: GameState, from: number, move: Step): StepRes
   let brokenDoors = state.brokenDoors;
   let filled: TrapKind | null = null;
   let rolled = false;
+  let rollPath: number[] = [];
 
   if (trapAhead === "pit" || trapAhead === "hole") {
     boulders = withBoulderMoved(state.boulders, from, null);
@@ -229,6 +232,7 @@ function push(level: Level, state: GameState, from: number, move: Step): StepRes
     brokenDoors = roll.brokenDoors;
     filled = roll.filled;
     rolled = true;
+    rollPath = roll.path;
   } else {
     boulders = withBoulderMoved(state.boulders, from, next);
   }
@@ -245,7 +249,7 @@ function push(level: Level, state: GameState, from: number, move: Step): StepRes
       moves: heroStayed ? state.moves : state.moves + 1,
       pushes: state.pushes + 1,
     },
-    event: { type: "pushed", rolled, filled, brokeDoor, heroStayed },
+    event: { type: "pushed", rolled, rollPath, filled, brokeDoor, heroStayed },
   };
 }
 
@@ -260,6 +264,7 @@ interface RollResult {
   traps: ReadonlyMap<number, TrapKind>;
   brokenDoors: ReadonlySet<number>;
   filled: TrapKind | null;
+  path: number[];
 }
 
 /**
@@ -270,15 +275,17 @@ interface RollResult {
 function rollBoulder(level: Level, state: GameState, from: number, move: Step): RollResult {
   const boulders = withBoulderMoved(state.boulders, from, null);
   let brokenDoors = state.brokenDoors;
+  const path: number[] = [];
   let x = cellX(level, from);
   let y = cellY(level, from);
   while (insideLevel(level, x + move.dx, y + move.dy)) {
     x += move.dx;
     y += move.dy;
     const cell = cellIndex(level, x, y);
+    path.push(cell);
     const trap = openTrapAt(state, cell);
     if (trap) {
-      return { boulders, traps: withoutTrap(state.traps, cell), brokenDoors, filled: trap };
+      return { boulders, traps: withoutTrap(state.traps, cell), brokenDoors, filled: trap, path };
     }
     // A boulder in the path takes over the roll. Each square keeps its count.
     if (isClosedDoor(level, { ...state, brokenDoors }, x, y)) {
@@ -288,7 +295,17 @@ function rollBoulder(level: Level, state: GameState, from: number, move: Step): 
   }
   const restingCell = cellIndex(level, x, y);
   boulders.set(restingCell, (boulders.get(restingCell) ?? 0) + 1);
-  return { boulders, traps: state.traps, brokenDoors, filled: null };
+  return { boulders, traps: state.traps, brokenDoors, filled: null, path };
+}
+
+/** Boards showing a rolled boulder on each square of its path, before the push's result */
+export function rollFrames(before: GameState, after: GameState, boulderStart: number, rollPath: number[]): GameState[] {
+  const boulders = withBoulderMoved(before.boulders, boulderStart, null);
+  return rollPath.map((cell) => ({
+    ...before,
+    player: after.player,
+    boulders: new Map([...boulders, [cell, (boulders.get(cell) ?? 0) + 1]]),
+  }));
 }
 
 /** True when the hero can step from `cell` along `direction` without pushing anything */

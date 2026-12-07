@@ -1,10 +1,10 @@
 import { Tween } from "svelte/motion";
-import { initialState, step, type GameState } from "./engine";
-import type { Level } from "./level";
+import { DIRECTION_STEPS, initialState, rollFrames, step, type GameState } from "./engine";
+import { cellIndex, cellX, cellY, type Level } from "./level";
 import { solutionSteps, type WikiSolution } from "./solution";
 
 export const PLAYBACK_SPEEDS = [0.5, 1, 2, 4];
-const SQUARE_MS = 45;
+const FRAME_MS = 45;
 const PUSH_MS = 200;
 
 /** Plays a solution one push at a time: the walk to the boulder, then the push */
@@ -12,13 +12,13 @@ export class SolutionPlayback {
   readonly solution: WikiSolution;
   /** The board after each number of pushes, from none to all */
   readonly states: GameState[];
-  /** The squares the hero crosses before each push, starting where the hero stands */
-  readonly walks: number[][];
+  /** The boards to animate for each push: the walk to the boulder, then any roll */
+  readonly frames: GameState[][];
   pushesShown = $state(0);
   playing = $state(false);
   speed = $state(1);
   animating = $state(false);
-  // Counts squares walked, then one more for the push
+  // Counts the current push's frames, then one more to hold on the result
   private readonly progress = new Tween(0);
   // Bumped when a step ends or is cut short. An older step's animation then stops.
   private generation = 0;
@@ -28,36 +28,41 @@ export class SolutionPlayback {
   constructor(level: Level, solution: WikiSolution) {
     this.solution = solution;
     const states = [initialState(level)];
-    const walks: number[][] = [];
+    const frames: GameState[][] = [];
     for (const solutionStep of solutionSteps(level, solution)) {
-      let state = states[states.length - 1];
-      const squares = [state.player];
+      const pushFrames = [states[states.length - 1]];
       for (const direction of solutionStep.walk) {
-        state = step(level, state, direction).state;
-        squares.push(state.player);
+        pushFrames.push(step(level, pushFrames[pushFrames.length - 1], direction).state);
       }
-      walks.push(squares);
-      states.push(step(level, state, solutionStep.push).state);
+      const standing = pushFrames[pushFrames.length - 1];
+      const result = step(level, standing, solutionStep.push);
+      if (result.event.type === "pushed" && result.event.rollPath.length > 0) {
+        const move = DIRECTION_STEPS[solutionStep.push];
+        const boulderStart = cellIndex(level, cellX(level, standing.player) + move.dx, cellY(level, standing.player) + move.dy);
+        pushFrames.push(...rollFrames(standing, result.state, boulderStart, result.event.rollPath));
+      }
+      frames.push(pushFrames);
+      states.push(result.state);
     }
     this.states = states;
-    this.walks = walks;
+    this.frames = frames;
   }
 
   get pushCount(): number {
-    return this.walks.length;
+    return this.frames.length;
   }
 
   get atEnd(): boolean {
     return this.pushesShown >= this.pushCount;
   }
 
-  /** The board as drawn, with the hero partway along the current walk */
+  /** The board as drawn, partway through the current push's frames */
   get shownState(): GameState {
     const before = this.states[this.pushesShown];
     if (!this.animating) return before;
-    const walk = this.walks[this.pushesShown];
-    const square = Math.floor(this.progress.current);
-    if (square < walk.length) return { ...before, player: walk[square] };
+    const pushFrames = this.frames[this.pushesShown];
+    const frame = Math.floor(this.progress.current);
+    if (frame < pushFrames.length) return pushFrames[frame];
     return this.states[this.pushesShown + 1];
   }
 
@@ -65,12 +70,12 @@ export class SolutionPlayback {
     if (this.animating) this.finishStep();
     if (this.atEnd) return;
     const generation = ++this.generation;
-    const walk = this.walks[this.pushesShown];
+    const frameCount = this.frames[this.pushesShown].length;
     this.animating = true;
     await this.progress.set(0, { duration: 0 });
-    await this.progress.set(walk.length, { duration: (walk.length * SQUARE_MS) / this.speed });
+    await this.progress.set(frameCount, { duration: (frameCount * FRAME_MS) / this.speed });
     if (generation !== this.generation) return;
-    await this.progress.set(walk.length + 1, { duration: PUSH_MS / this.speed });
+    await this.progress.set(frameCount + 1, { duration: PUSH_MS / this.speed });
     if (generation !== this.generation) return;
     this.finishStep();
   }

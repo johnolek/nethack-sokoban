@@ -36,7 +36,7 @@
   const RUN_HASH = "#run";
   const CONFIRM_MS = 3000;
   const FADE_MS = 150;
-  const WALK_STEP_MS = 45;
+  const FRAME_MS = 45;
 
   const KEY_DIRECTIONS: Record<string, Direction> = {
     ArrowLeft: "h",
@@ -99,9 +99,9 @@
   let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let fadeMs = reducedMotion ? 0 : FADE_MS;
 
-  // Steps along the last tap-to-travel walk, counted in squares
-  const walkProgress = new Tween(0);
-  let shownState = $derived(walkingState(attempt, walkProgress.current));
+  // Counts the frames of the last walk or roll shown so far
+  const frameProgress = new Tween(0);
+  let shownState = $derived(animatedState(attempt, frameProgress.current));
   let boardState = $derived(playback ? playback.shownState : shownState);
   let openTraps = $derived(countOpenTraps(boardState.traps));
   let boulders = $derived(boulderCount(boardState));
@@ -120,11 +120,10 @@
   });
 
   $effect(() => {
-    const walk = attempt.walk;
-    if (!walk) return;
-    const squares = walk.length - 1;
-    walkProgress.set(0, { duration: 0 });
-    walkProgress.set(squares, { duration: reducedMotion ? 0 : squares * WALK_STEP_MS });
+    const frames = attempt.frames;
+    if (!frames) return;
+    frameProgress.set(0, { duration: 0 });
+    frameProgress.set(frames.length, { duration: reducedMotion ? 0 : frames.length * FRAME_MS });
   });
 
   function savedRun(): Run | null {
@@ -132,13 +131,13 @@
     return saved ? new Run(saved) : null;
   }
 
-  /** The hero partway along the last walk, until the walk has played out */
-  function walkingState(attempt: Attempt, progress: number): GameState {
-    const walk = attempt.walk;
-    if (!walk) return attempt.current;
-    const square = Math.floor(progress);
-    if (square >= walk.length - 1) return attempt.current;
-    return { ...attempt.current, player: walk[square] };
+  /** The board partway through the last walk or roll, until it has played out */
+  function animatedState(attempt: Attempt, progress: number): GameState {
+    const frames = attempt.frames;
+    if (!frames) return attempt.current;
+    const frame = Math.floor(progress);
+    if (frame >= frames.length) return attempt.current;
+    return frames[frame];
   }
 
   function messageFor(event: AttemptEvent | null): string | null {

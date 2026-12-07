@@ -1,13 +1,15 @@
 import {
+  DIRECTION_STEPS,
   initialState,
   isSolved,
+  rollFrames,
   step,
   travelPath,
   type Direction,
   type GameState,
   type StepEvent,
 } from "./engine";
-import type { Level } from "./level";
+import { cellIndex, cellX, cellY, type Level } from "./level";
 import type { Action, SavedAttempt } from "./storage";
 
 export type AttemptEvent = StepEvent | { type: "unreachable" };
@@ -19,8 +21,8 @@ export class Attempt {
   actions: Action[] = $state.raw([]);
   undos = $state(0);
   lastEvent: AttemptEvent | null = $state.raw(null);
-  /** The squares the hero crossed on the last tap-to-travel walk, start included */
-  walk: number[] | null = $state.raw(null);
+  /** Boards to animate through before showing the current one: a walk, or a boulder rolling */
+  frames: GameState[] | null = $state.raw(null);
   current: GameState = $derived(this.states[this.states.length - 1]);
   solved = $derived(isSolved(this.current));
   canUndo = $derived(this.states.length > 1);
@@ -37,8 +39,9 @@ export class Attempt {
 
   /** Steps the hero along an unflipped direction */
   move(direction: Direction): void {
-    this.walk = null;
+    const before = this.current;
     this.perform([direction]);
+    this.frames = this.rollingFrames(before, direction);
   }
 
   /** Walks to `target` without pushing. Undo takes back the whole walk. */
@@ -51,7 +54,7 @@ export class Attempt {
     if (path.length === 0) return;
     const before = this.current;
     this.perform(path);
-    this.walk = this.walkedSquares(before, path);
+    this.frames = this.walkFrames(before, path);
   }
 
   undo(): void {
@@ -60,7 +63,7 @@ export class Attempt {
     this.actions = this.actions.slice(0, -1);
     this.undos += 1;
     this.lastEvent = null;
-    this.walk = null;
+    this.frames = null;
   }
 
   restart(): void {
@@ -68,7 +71,7 @@ export class Attempt {
     this.actions = [];
     this.undos = 0;
     this.lastEvent = null;
-    this.walk = null;
+    this.frames = null;
   }
 
   private perform(action: Action): void {
@@ -90,14 +93,23 @@ export class Attempt {
     return next;
   }
 
-  private walkedSquares(start: GameState, path: Action): number[] {
-    const squares = [start.player];
-    let state = start;
-    for (const direction of path) {
-      state = step(this.level, state, direction).state;
-      squares.push(state.player);
+  /** The board before each step of a walk */
+  private walkFrames(start: GameState, path: Action): GameState[] {
+    const frames = [start];
+    for (const direction of path.slice(0, -1)) {
+      frames.push(step(this.level, frames[frames.length - 1], direction).state);
     }
-    return squares;
+    return frames;
+  }
+
+  private rollingFrames(before: GameState, direction: Direction): GameState[] | null {
+    const event = this.lastEvent;
+    if (event?.type !== "pushed" || event.rollPath.length === 0) return null;
+    const move = DIRECTION_STEPS[direction];
+    const heroX = cellX(this.level, before.player);
+    const heroY = cellY(this.level, before.player);
+    const boulderStart = cellIndex(this.level, heroX + move.dx, heroY + move.dy);
+    return rollFrames(before, this.current, boulderStart, event.rollPath);
   }
 
   private replay(actions: Action[], undos: number): void {
