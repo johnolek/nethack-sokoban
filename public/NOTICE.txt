@@ -8,3 +8,10 @@ Copyright (c) 2026 Kevin Tam (glorat, https://github.com/glorat)
 Derived from the NetHack tiles.
 
 Both are distributed under the NetHack General Public License (license.txt).
+
+The solutions in src/game/solutions.json are transcribed from the
+"Sokoban Level" pages of NetHackWiki (https://nethackwiki.com), written by its
+contributors and distributed under the Creative Commons Attribution-ShareAlike
+3.0 license (https://creativecommons.org/licenses/by-sa/3.0/). The app replays
+them under NetHack 5.0 rules, which drops pushes made unnecessary by its
+rolling-boulder traps.
