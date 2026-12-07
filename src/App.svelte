@@ -3,7 +3,12 @@
     IconArrowBackUp,
     IconFlipHorizontal,
     IconFlipVertical,
+    IconPlayerPause,
+    IconPlayerPlay,
+    IconPlayerTrackNext,
+    IconPlayerTrackPrev,
     IconRefresh,
+    IconRoute,
     IconStairsUp,
   } from "@tabler/icons-svelte-runes";
   import { Tween } from "svelte/motion";
@@ -15,7 +20,9 @@
   import { boulderCount, DIRECTIONS, hasBoulder, step, type Direction, type GameState } from "./game/engine";
   import { cellIndex, countOpenTraps, LEVELS, type Level } from "./game/level";
   import { levelDirection, parseRoute, routeHash, type Flip } from "./game/orientation";
+  import { PLAYBACK_SPEEDS, SolutionPlayback } from "./game/playback.svelte";
   import { Run } from "./game/run.svelte";
+  import { SOLUTIONS } from "./game/solution";
   import {
     loadAttempt,
     loadDrawing,
@@ -73,11 +80,14 @@
   let level = $derived(activeRun ? activeRun.level : practiceLevel);
   let flip = $derived(activeRun ? activeRun.flip : route.flip);
 
+  let showingSolution = $state(false);
+  let playback = $derived(
+    showingSolution && !activeRun ? new SolutionPlayback(practiceLevel, SOLUTIONS[practiceLevel.id]) : null,
+  );
+
   let drawing: Drawing = $state(loadDrawing());
   let confirming = $state(false);
 
-  let openTraps = $derived(countOpenTraps(attempt.current.traps));
-  let boulders = $derived(boulderCount(attempt.current));
   let message = $derived(messageFor(attempt.lastEvent));
   let pushDirections = $derived(
     DIRECTIONS.filter((direction) => {
@@ -92,6 +102,9 @@
   // Steps along the last tap-to-travel walk, counted in squares
   const walkProgress = new Tween(0);
   let shownState = $derived(walkingState(attempt, walkProgress.current));
+  let boardState = $derived(playback ? playback.shownState : shownState);
+  let openTraps = $derived(countOpenTraps(boardState.traps));
+  let boulders = $derived(boulderCount(boardState));
 
   $effect(() => {
     saveAttempt(practiceAttempt.level.id, practiceAttempt.snapshot());
@@ -99,6 +112,11 @@
 
   $effect(() => {
     if (run) saveRun(run.snapshot());
+  });
+
+  $effect(() => {
+    const shown = playback;
+    return () => shown?.pause();
   });
 
   $effect(() => {
@@ -188,6 +206,7 @@
 
   /** A tap walks to the square and never pushes */
   function tapSquare(x: number, y: number): void {
+    if (playback) return;
     const target = cellIndex(level, x, y);
     if (hasBoulder(attempt.current, target)) return;
     if (activeRun) activeRun.travel(target, Date.now());
@@ -210,7 +229,30 @@
     action();
   }
 
+  function stepSolution(playback: SolutionPlayback, forward: boolean): void {
+    playback.pause();
+    if (forward) playback.forward();
+    else playback.back();
+  }
+
+  function togglePlayback(playback: SolutionPlayback): void {
+    if (playback.playing) playback.pause();
+    else playback.play();
+  }
+
+  function handlePlaybackKey(playback: SolutionPlayback, event: KeyboardEvent): void {
+    if (event.key === "ArrowLeft" || event.key === "h") stepSolution(playback, false);
+    else if (event.key === "ArrowRight" || event.key === "l") stepSolution(playback, true);
+    else if (event.key === " ") togglePlayback(playback);
+    else return;
+    event.preventDefault();
+  }
+
   function handleKeydown(event: KeyboardEvent): void {
+    if (playback) {
+      handlePlaybackKey(playback, event);
+      return;
+    }
     if (event.key === "<" && activeRun) {
       event.preventDefault();
       activeRun.climb();
@@ -267,6 +309,11 @@
         </button>
       </div>
     {/if}
+    {#if !activeRun}
+      <button type="button" aria-pressed={showingSolution} onclick={() => (showingSolution = !showingSolution)}>
+        <IconRoute size={18} /> Solution
+      </button>
+    {/if}
     <div class="group" role="group" aria-label="Drawing">
       <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
@@ -278,6 +325,9 @@
       <div><dt>Floor</dt><dd>{activeRun.floorIndex + 1} of {FLOOR_COUNT}</dd></div>
       <div><dt>Moves</dt><dd>{activeRun.totalMoves()}</dd></div>
       <div><dt>Pushes</dt><dd>{activeRun.totalPushes()}</dd></div>
+    {:else if playback}
+      <div><dt>Moves</dt><dd>{boardState.moves}</dd></div>
+      <div><dt>Pushes</dt><dd>{playback.pushesShown} of {playback.pushCount}</dd></div>
     {:else}
       <div><dt>Moves</dt><dd>{attempt.current.moves}</dd></div>
       <div><dt>Pushes</dt><dd>{attempt.current.pushes}</dd></div>
@@ -288,7 +338,12 @@
   </dl>
 
   <div class="message" aria-live="polite">
-    {#if activeRun?.finished}
+    {#if playback}
+      <p>
+        Solution from <a href={playback.solution.url}>NetHackWiki</a>, under
+        <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
+      </p>
+    {:else if activeRun?.finished}
       <div class="summary" in:fade={{ duration: fadeMs }}>
         <p class="solved">Run complete</p>
         <ul>
@@ -325,12 +380,38 @@
   </div>
 
   <div class="play">
-    <Board {level} state={shownState} {flip} {drawing} ontap={tapSquare} />
+    <Board {level} state={boardState} {flip} {drawing} ontap={tapSquare} />
   </div>
 
   <div class="controls">
     <div class="actions">
-      {#if activeRun}
+      {#if playback}
+        <div class="group" role="group" aria-label="Solution playback">
+          <button type="button" class="action" aria-label="Back one push" onclick={() => stepSolution(playback, false)}>
+            <IconPlayerTrackPrev size={20} />
+          </button>
+          <button type="button" class="action" onclick={() => togglePlayback(playback)}>
+            {#if playback.playing}
+              <IconPlayerPause size={20} /> Pause
+            {:else}
+              <IconPlayerPlay size={20} /> Play
+            {/if}
+          </button>
+          <button type="button" class="action" aria-label="Forward one push" onclick={() => stepSolution(playback, true)}>
+            <IconPlayerTrackNext size={20} />
+          </button>
+        </div>
+        <div class="group" role="group" aria-label="Playback speed">
+          {#each PLAYBACK_SPEEDS as speed (speed)}
+            <button
+              type="button"
+              class="action speed"
+              aria-pressed={playback.speed === speed}
+              onclick={() => (playback.speed = speed)}>{speed}×</button
+            >
+          {/each}
+        </div>
+      {:else if activeRun}
         {#if activeRun.canClimb}
           <button type="button" class="action" in:fade={{ duration: fadeMs }} onclick={() => activeRun.climb()}>
             <IconStairsUp size={20} /> Go up
@@ -355,14 +436,18 @@
         </button>
       {/if}
     </div>
-    <div class="pad">
-      <DirectionPad onmove={moveOnScreen} {pushDirections} />
-    </div>
+    {#if !playback}
+      <div class="pad">
+        <DirectionPad onmove={moveOnScreen} {pushDirections} />
+      </div>
+    {/if}
   </div>
 
   <footer>
     <p class="keys">
-      {#if activeRun}
+      {#if playback}
+        Step with the left and right arrow keys. Play or pause with Space.
+      {:else if activeRun}
         Move with the arrow keys, hjklyubn or the numpad. Tap a square to walk there. Climb with &lt;.
       {:else}
         Move with the arrow keys, hjklyubn or the numpad. Tap a square to walk there. Undo with Backspace or z.
@@ -458,7 +543,13 @@
     touch-action: manipulation;
   }
 
-  .toolbar button[aria-pressed="true"] {
+  .action.speed {
+    padding: 0.35rem 0.55rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .toolbar button[aria-pressed="true"],
+  .action[aria-pressed="true"] {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
