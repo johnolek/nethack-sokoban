@@ -22,9 +22,11 @@
     zoom: boolean;
     /** Set by the board: the level only fits with squares too small to tap */
     canZoom?: boolean;
+    /** An unflipped square to outline, such as the boulder a hint names */
+    highlight?: number | null;
   }
 
-  let { level, gameState, flip, drawing, role, sex, ontap, zoom, canZoom = $bindable(false) }: Props = $props();
+  let { level, gameState, flip, drawing, role, sex, ontap, zoom, canZoom = $bindable(false), highlight = null }: Props = $props();
 
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -155,9 +157,20 @@
     {#each squares as square (`${square.x},${square.y}`)}
       {#if drawing === "ascii"}
         {@const ascii = asciiOf(square)}
-        <span class="square {ascii.color}" data-x={square.x} data-y={square.y}>{ascii.symbol}</span>
+        <span
+          class="square {ascii.color}"
+          class:highlighted={square.y * columns + square.x === highlight}
+          data-x={square.x}
+          data-y={square.y}>{ascii.symbol}</span
+        >
       {:else}
-        <span class="square" data-x={square.x} data-y={square.y} style={tileBackground(square)}></span>
+        <span
+          class="square"
+          class:highlighted={square.y * columns + square.x === highlight}
+          data-x={square.x}
+          data-y={square.y}
+          style={tileBackground(square)}
+        ></span>
       {/if}
     {/each}
   </div>
@@ -204,6 +217,11 @@
     display: grid;
     place-items: center;
     overflow: hidden;
+  }
+
+  .highlighted {
+    outline: 2px solid var(--push);
+    outline-offset: -2px;
   }
 
   .gray {

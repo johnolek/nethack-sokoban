@@ -20,6 +20,7 @@ export class Attempt {
   states: GameState[] = $state.raw([]);
   actions: Action[] = $state.raw([]);
   undos = $state(0);
+  hints = $state(0);
   lastEvent: AttemptEvent | null = $state.raw(null);
   /** Boards to animate through before showing the current one: a walk, or a boulder rolling */
   frames: GameState[] | null = $state.raw(null);
@@ -31,10 +32,11 @@ export class Attempt {
     this.level = level;
     this.states = [initialState(level)];
     if (saved) this.replay(saved.actions, saved.undos);
+    this.hints = saved?.hints ?? 0;
   }
 
   snapshot(): SavedAttempt {
-    return { actions: this.actions, undos: this.undos };
+    return { actions: this.actions, undos: this.undos, hints: this.hints };
   }
 
   /** Steps the hero along an unflipped direction */
@@ -80,6 +82,7 @@ export class Attempt {
     this.states = [initialState(this.level)];
     this.actions = [];
     this.undos = 0;
+    this.hints = 0;
     this.lastEvent = null;
     this.frames = null;
   }

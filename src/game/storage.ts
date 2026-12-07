@@ -7,6 +7,8 @@ export type Action = Direction[];
 export interface SavedAttempt {
   actions: Action[];
   undos: number;
+  /** Missing from attempts saved before hints existed */
+  hints?: number;
 }
 
 export type Drawing = "ascii" | "tiles";

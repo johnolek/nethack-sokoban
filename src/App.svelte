@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     IconArrowBackUp,
+    IconBulb,
     IconFlipHorizontal,
     IconFlipVertical,
     IconPlayerPause,
@@ -12,6 +13,7 @@
     IconStairsUp,
     IconZoomIn,
   } from "@tabler/icons-svelte-runes";
+  import { untrack } from "svelte";
   import { Tween } from "svelte/motion";
   import { fade } from "svelte/transition";
   import Board from "./components/Board.svelte";
@@ -26,6 +28,9 @@
   import { Run } from "./game/run.svelte";
   import { solutionChoices, type SolutionChoice } from "./game/choices";
   import { firstHopelessState, isHopeless } from "./game/hopeless";
+  import { hintLevel, knownHint, knownPushes, lastKnownState, type KnownPush } from "./game/hint";
+  import type { HintRequest } from "./game/hint.worker";
+  import type { SolverPush } from "./solver/solver";
   import {
     loadAttempt,
     loadDrawing,
@@ -47,6 +52,10 @@
   const CONFIRM_MS = 3000;
   const FADE_MS = 150;
   const FRAME_MS = 45;
+  // A hint search stops here at the latest, so it never runs the CPU for long
+  const HINT_SEARCH_SECONDS = 4;
+
+  const SCREEN_DIRECTION_NAMES: Partial<Record<Direction, string>> = { h: "left", l: "right", k: "up", j: "down" };
 
   const KEY_DIRECTIONS: Record<string, Direction> = {
     ArrowLeft: "h",
@@ -103,6 +112,12 @@
 
   let drawing: Drawing = $state(loadDrawing());
   let zoom = $state(true);
+  // A hint holds only while the attempt has as many boards as when it was given
+  let hint = $state.raw<{ stateCount: number; push: KnownPush } | null>(null);
+  let noHint = $state.raw<{ stateCount: number; lastKnown: number } | null>(null);
+  let searchingHint = $state(false);
+  let cancelHintSearch: (() => void) | null = null;
+  const knownPushTables = new Map<string, Map<string, KnownPush[]>>();
   let canZoom = $state(false);
   let role: Role = $state(loadRole());
   let sex: Sex = $state(loadSex());
@@ -110,6 +125,8 @@
 
   let message = $derived(messageFor(attempt.lastEvent));
   let hopeless = $derived(isHopeless(level, attempt.current));
+  let shownHint = $derived(!activeRun && hint?.stateCount === attempt.states.length ? hint.push : null);
+  let shownNoHint = $derived(!activeRun && noHint?.stateCount === attempt.states.length ? noHint : null);
   let trapName = $derived(level.traps.some((trap) => trap.kind === "pit") ? "pit" : "hole");
   // The board count where the level first became unsolvable, to undo back past it
   let brokenAt = $derived(hopeless ? firstHopelessState(level, attempt.states) : null);
@@ -274,6 +291,65 @@
     else playback.back();
   }
 
+  $effect(() => {
+    void attempt.states.length;
+    untrack(() => cancelHintSearch?.());
+  });
+
+  function knownPushTable(level: Level): Map<string, KnownPush[]> {
+    let table = knownPushTables.get(level.id);
+    if (!table) {
+      table = knownPushes(level, solutionChoices(level).map((choice) => choice.steps));
+      knownPushTables.set(level.id, table);
+    }
+    return table;
+  }
+
+  /** A known solution's next push if there is one, otherwise a short search in a worker */
+  async function askHint(): Promise<void> {
+    const stateCount = attempt.states.length;
+    const table = knownPushTable(level);
+    const known = knownHint(level, attempt.current, table);
+    if (known) {
+      showHint(stateCount, known);
+      return;
+    }
+    searchingHint = true;
+    try {
+      const found = await searchHint(level, attempt.current);
+      if (attempt.states.length !== stateCount) return;
+      if (found) showHint(stateCount, found);
+      else noHint = { stateCount, lastKnown: lastKnownState(attempt.states, table) };
+    } finally {
+      searchingHint = false;
+    }
+  }
+
+  function showHint(stateCount: number, push: KnownPush): void {
+    hint = { stateCount, push };
+    attempt.hints += 1;
+  }
+
+  /** Runs the solver off the main thread; the worker shuts down when it answers or is cancelled */
+  function searchHint(searchLevel: Level, state: GameState): Promise<KnownPush | null> {
+    const worker = new Worker(new URL("./game/hint.worker.ts", import.meta.url), { type: "module" });
+    return new Promise((resolve) => {
+      cancelHintSearch = () => {
+        worker.terminate();
+        cancelHintSearch = null;
+        resolve(null);
+      };
+      worker.onmessage = (event: MessageEvent<SolverPush | null>) => {
+        worker.terminate();
+        cancelHintSearch = null;
+        const push = event.data;
+        resolve(push ? { boulder: cellIndex(searchLevel, push.x, push.y), push: push.direction } : null);
+      };
+      const request: HintRequest = { level: hintLevel(searchLevel, state), seconds: HINT_SEARCH_SECONDS };
+      worker.postMessage(request);
+    });
+  }
+
   /** Ends playback and continues from the pushes shown so far as a normal attempt */
   function playFromHere(playback: SolutionPlayback, choice: SolutionChoice): void {
     playback.pause();
@@ -389,6 +465,9 @@
       <div><dt>Moves</dt><dd>{attempt.current.moves}</dd></div>
       <div><dt>Pushes</dt><dd>{attempt.current.pushes}</dd></div>
       <div class:used={attempt.undos > 0}><dt>Undos</dt><dd>{attempt.undos}</dd></div>
+      {#if attempt.hints > 0}
+        <div class="used"><dt>Hints</dt><dd>{attempt.hints}</dd></div>
+      {/if}
     {/if}
     <div><dt>Holes left</dt><dd>{openTraps}</dd></div>
     <div><dt>Spare boulders</dt><dd>{boulders - openTraps}</dd></div>
@@ -440,6 +519,24 @@
           </button>
         {/if}
       </div>
+    {:else if shownHint}
+      <p in:fade={{ duration: fadeMs }}>
+        Push the highlighted boulder {SCREEN_DIRECTION_NAMES[levelDirection(flip, shownHint.push)]}.
+      </p>
+    {:else if searchingHint}
+      <p in:fade={{ duration: fadeMs }}>Looking for a hint.</p>
+    {:else if shownNoHint}
+      {@const pushesKnown = attempt.states[shownNoHint.lastKnown].pushes}
+      <div class="warning" in:fade={{ duration: fadeMs }}>
+        <p>
+          No hint found. Your moves left every known solution
+          {pushesKnown === 0 ? "at the start" : `after push ${pushesKnown}`}.
+        </p>
+        <button type="button" class="action" onclick={() => attempt.undoTo(shownNoHint!.lastKnown + 1)}>
+          <IconArrowBackUp size={18} />
+          {pushesKnown === 0 ? "Undo to the start" : `Undo to push ${pushesKnown}`}
+        </button>
+      </div>
     {:else if activeRun && attempt.solved}
       <p class="solved" in:fade={{ duration: fadeMs }}>Head up the stairs.</p>
     {:else if !activeRun && attempt.solved}
@@ -457,7 +554,18 @@
   </div>
 
   <div class="play">
-    <Board {level} gameState={boardState} {flip} {drawing} {role} {sex} ontap={tapSquare} {zoom} bind:canZoom />
+    <Board
+      {level}
+      gameState={boardState}
+      {flip}
+      {drawing}
+      {role}
+      {sex}
+      ontap={tapSquare}
+      {zoom}
+      bind:canZoom
+      highlight={playback ? null : (shownHint?.boulder ?? null)}
+    />
   </div>
 
   <div class="controls">
@@ -519,6 +627,9 @@
           {confirming ? "Tap again to start a new run" : "New run"}
         </button>
       {:else}
+        <button type="button" class="action" disabled={searchingHint || attempt.solved} onclick={askHint}>
+          <IconBulb size={20} /> Hint
+        </button>
         <button type="button" class="action" disabled={!attempt.canUndo} onclick={() => attempt.undo()}>
           <IconArrowBackUp size={20} /> Undo
         </button>
