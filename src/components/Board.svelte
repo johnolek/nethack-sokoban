@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Tween } from "svelte/motion";
   import tilesUrl from "../assets/painted-tiles.png";
   import type { GameState } from "../game/engine";
   import { groundGlyph, objectGlyph, type Glyph } from "../game/glyph";
@@ -9,7 +10,7 @@
 
   interface Props {
     level: Level;
-    state: GameState;
+    gameState: GameState;
     flip: Flip;
     drawing: Drawing;
     /** Picks the hero's tile, with sex */
@@ -17,9 +18,13 @@
     sex: Sex;
     /** Unflipped coordinates of the square tapped */
     ontap: (x: number, y: number) => void;
+    /** Draws squares large enough to tap and follows the hero when the level does not fit */
+    zoom: boolean;
+    /** Set by the board: the level only fits with squares too small to tap */
+    canZoom?: boolean;
   }
 
-  let { level, state, flip, drawing, role, sex, ontap }: Props = $props();
+  let { level, gameState, flip, drawing, role, sex, ontap, zoom, canZoom = $bindable(false) }: Props = $props();
 
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -43,6 +48,9 @@
   // Terminal character cells are about 0.6 as wide as they are tall
   const ASCII_CELL_ASPECT = 0.6;
   const MAX_TILE_PX = 48;
+  const MIN_TILE_PX = 24;
+  const MIN_ASCII_CELL_WIDTH_PX = 15;
+  const CAMERA_MS = 150;
   const MAX_ASCII_CELL_WIDTH_PX = 26;
 
   interface Square {
@@ -56,16 +64,55 @@
   let rows = $derived(levelHeight(level));
   let cellAspect = $derived(drawing === "ascii" ? ASCII_CELL_ASPECT : 1);
   let maxCellWidthPx = $derived(drawing === "ascii" ? MAX_ASCII_CELL_WIDTH_PX : MAX_TILE_PX);
+  let minCellWidthPx = $derived(drawing === "ascii" ? MIN_ASCII_CELL_WIDTH_PX : MIN_TILE_PX);
 
-  let squares: Square[] = $derived(screenSquares(level, state, flip));
+  let areaWidth = $state(0);
+  let areaHeight = $state(0);
+  // Whole pixels, so tile edges leave no seams
+  let fitCellWidth = $derived(
+    Math.max(1, Math.floor(Math.min(areaWidth / columns, (areaHeight / rows) * cellAspect, maxCellWidthPx))),
+  );
+  let zoomed = $derived(zoom && fitCellWidth < minCellWidthPx);
+  let cellWidth = $derived(zoomed ? minCellWidthPx : fitCellWidth);
+  let boardWidth = $derived(columns * cellWidth);
+  let boardHeight = $derived((rows * cellWidth) / cellAspect);
+  let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const camera = new Tween({ x: 0, y: 0 });
 
-  function screenSquares(level: Level, state: GameState, flip: Flip): Square[] {
+  $effect(() => {
+    canZoom = fitCellWidth < minCellWidthPx;
+  });
+
+  $effect(() => {
+    camera.set(cameraOffset(), { duration: reducedMotion ? 0 : CAMERA_MS });
+  });
+
+  /** Centers a board that fits; otherwise centers the hero, without scrolling past an edge */
+  function cameraOffset(): { x: number; y: number } {
+    const heroIndex = squares.findIndex((square) => square.object === "hero");
+    const heroColumn = heroIndex % columns;
+    const heroRow = Math.floor(heroIndex / columns);
+    const cellHeight = cellWidth / cellAspect;
+    return {
+      x: axisOffset(areaWidth, boardWidth, (heroColumn + 0.5) * cellWidth),
+      y: axisOffset(areaHeight, boardHeight, (heroRow + 0.5) * cellHeight),
+    };
+  }
+
+  function axisOffset(area: number, board: number, hero: number): number {
+    if (board <= area) return (area - board) / 2;
+    return Math.min(0, Math.max(area - board, area / 2 - hero));
+  }
+
+  let squares: Square[] = $derived(screenSquares(level, gameState, flip));
+
+  function screenSquares(level: Level, gameState: GameState, flip: Flip): Square[] {
     const result: Square[] = [];
     for (let screenY = 0; screenY < levelHeight(level); screenY++) {
       for (let screenX = 0; screenX < levelWidth(level); screenX++) {
         const x = flipX(level, flip, screenX);
         const y = flipY(level, flip, screenY);
-        result.push({ x, y, ground: groundGlyph(level, state, x, y), object: objectGlyph(level, state, x, y) });
+        result.push({ x, y, ground: groundGlyph(level, gameState, x, y), object: objectGlyph(level, gameState, x, y) });
       }
     }
     return result;
@@ -90,7 +137,7 @@
   }
 </script>
 
-<div class="board-area">
+<div class="board-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight}>
   <!-- The window handles keys. Clicks here are only a pointer shortcut. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
@@ -100,8 +147,9 @@
     style:--columns={columns}
     style:--rows={rows}
     style:--cell-aspect={cellAspect}
-    style:--max-cell-width="{maxCellWidthPx}px"
+    style:--cell-width="{cellWidth}px"
     style:--tile-count={TILE_COUNT}
+    style:transform="translate({camera.current.x}px, {camera.current.y}px)"
     onclick={handleClick}
   >
     {#each squares as square (`${square.x},${square.y}`)}
@@ -119,18 +167,14 @@
   .board-area {
     flex: 1;
     min-height: 0;
-    container-type: size;
-    display: grid;
-    place-items: center;
+    position: relative;
+    overflow: hidden;
   }
 
   .board {
-    /* Whole-pixel squares leave no seams between tiles */
-    --cell-width: round(
-      down,
-      min(100cqw / var(--columns), 100cqh / var(--rows) * var(--cell-aspect), var(--max-cell-width)),
-      1px
-    );
+    position: absolute;
+    top: 0;
+    left: 0;
     display: grid;
     grid-template-columns: repeat(var(--columns), var(--cell-width));
     grid-template-rows: repeat(var(--rows), calc(var(--cell-width) / var(--cell-aspect)));

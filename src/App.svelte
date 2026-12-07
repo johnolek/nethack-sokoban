@@ -10,6 +10,7 @@
     IconRefresh,
     IconRoute,
     IconStairsUp,
+    IconZoomIn,
   } from "@tabler/icons-svelte-runes";
   import { Tween } from "svelte/motion";
   import { fade } from "svelte/transition";
@@ -95,6 +96,8 @@
   let playback = $derived(choice ? new SolutionPlayback(practiceLevel, choice.steps) : null);
 
   let drawing: Drawing = $state(loadDrawing());
+  let zoom = $state(true);
+  let canZoom = $state(false);
   let role: Role = $state(loadRole());
   let sex: Sex = $state(loadSex());
   let confirming = $state(false);
@@ -345,6 +348,11 @@
       <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
     </div>
+    {#if canZoom}
+      <button type="button" aria-pressed={zoom} onclick={() => (zoom = !zoom)}>
+        <IconZoomIn size={18} /> Zoom
+      </button>
+    {/if}
     {#if drawing === "tiles"}
       <RolePicker {role} {sex} onrole={chooseRole} onsex={chooseSex} {fadeMs} />
     {/if}
@@ -421,7 +429,7 @@
   </div>
 
   <div class="play">
-    <Board {level} state={boardState} {flip} {drawing} {role} {sex} ontap={tapSquare} />
+    <Board {level} gameState={boardState} {flip} {drawing} {role} {sex} ontap={tapSquare} {zoom} bind:canZoom />
   </div>
 
   <div class="controls">
