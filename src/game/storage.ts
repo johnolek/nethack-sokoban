@@ -85,7 +85,7 @@ export function saveDrawing(drawing: Drawing): void {
 
 export function loadRole(): Role {
   const saved = localStorage.getItem(ROLE_KEY);
-  return ROLES.find((role) => role === saved) ?? "monk";
+  return ROLES.find((role) => role === saved) ?? "tourist";
 }
 
 export function saveRole(role: Role): void {
