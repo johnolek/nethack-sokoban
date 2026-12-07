@@ -43,7 +43,7 @@
     Numpad9: "u",
   };
 
-  let route = $state(parseRoute(location.hash));
+  let route = $state.raw(parseRoute(location.hash));
   let level = $derived(route.level);
   let flip = $derived(route.flip);
   let attempt = $derived(new Attempt(level));
