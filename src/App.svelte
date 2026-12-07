@@ -23,7 +23,7 @@
   import { levelDirection, parseRoute, routeHash, type Flip } from "./game/orientation";
   import { PLAYBACK_SPEEDS, SolutionPlayback } from "./game/playback.svelte";
   import { Run } from "./game/run.svelte";
-  import { SOLUTIONS } from "./game/solution";
+  import { solutionChoices, type SolutionChoice } from "./game/choices";
   import {
     loadAttempt,
     loadDrawing,
@@ -89,9 +89,10 @@
   let flip = $derived(activeRun ? activeRun.flip : route.flip);
 
   let showingSolution = $state(false);
-  let playback = $derived(
-    showingSolution && !activeRun ? new SolutionPlayback(practiceLevel, SOLUTIONS[practiceLevel.id]) : null,
-  );
+  let solutionChoiceId = $state("wiki");
+  let choices = $derived(showingSolution && !activeRun ? solutionChoices(practiceLevel) : []);
+  let choice = $derived(choices.find((candidate) => candidate.id === solutionChoiceId) ?? choices[0] ?? null);
+  let playback = $derived(choice ? new SolutionPlayback(practiceLevel, choice.steps) : null);
 
   let drawing: Drawing = $state(loadDrawing());
   let role: Role = $state(loadRole());
@@ -179,6 +180,12 @@
 
   function countText(count: number, one: string, many: string): string {
     return `${count} ${count === 1 ? one : many}`;
+  }
+
+  function choiceName(choice: SolutionChoice): string {
+    if (choice.source === "wiki") return "NetHackWiki";
+    if (choice.rank > 0) return `${choice.objective === "pushes" ? "Pushes" : "Moves"} runner-up ${choice.rank}`;
+    return choice.proven ? `Fewest ${choice.objective}` : `Fewest ${choice.objective} found`;
   }
 
   function flipText(flip: Flip): string {
@@ -361,10 +368,19 @@
   </dl>
 
   <div class="message" aria-live="polite">
-    {#if playback}
+    {#if playback && choice}
       <p>
-        Solution from <a href={playback.solution.url}>NetHackWiki</a>, under
-        <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
+        {#if choice.url}
+          Solution from <a href={choice.url}>NetHackWiki</a>, under
+          <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
+        {:else if choice.rank > 0}
+          Found by this app's solver. It plugs the holes with different boulders than the solutions above it.
+        {:else if choice.proven}
+          Found by this app's solver. No solution needs fewer {choice.objective}.
+        {:else}
+          Found by this app's solver. A better one may exist. None can use fewer than {choice.lowerBound}
+          {choice.objective}.
+        {/if}
       </p>
     {:else if activeRun?.finished}
       <div class="summary" in:fade={{ duration: fadeMs }}>
@@ -409,6 +425,18 @@
   <div class="controls">
     <div class="actions">
       {#if playback}
+        <select
+          class="solution-picker"
+          aria-label="Solution"
+          value={choice?.id}
+          onchange={(event) => (solutionChoiceId = event.currentTarget.value)}
+        >
+          {#each choices as option (option.id)}
+            <option value={option.id}>
+              {choiceName(option)}: {option.pushCount} pushes, {option.moveCount} moves
+            </option>
+          {/each}
+        </select>
         <div class="group" role="group" aria-label="Solution playback">
           <button type="button" class="action" aria-label="Back one push" onclick={() => stepSolution(playback, false)}>
             <IconPlayerTrackPrev size={20} />
@@ -564,6 +592,16 @@
     background: var(--raised);
     color: var(--text);
     touch-action: manipulation;
+  }
+
+  .solution-picker {
+    font: inherit;
+    max-width: 100%;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--text);
   }
 
   .action.speed {

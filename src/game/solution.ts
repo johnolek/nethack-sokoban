@@ -79,3 +79,26 @@ function boulderMovedTo(before: GameState, after: GameState, from: number): numb
   }
   return null;
 }
+
+/** One push of a solver solution: the boulder's square before it moves, and the direction */
+export interface PositionedPush {
+  x: number;
+  y: number;
+  direction: string;
+}
+
+/** Turns a list of pushes into steps, walking the hero behind each boulder by the shortest path */
+export function pushListSteps(level: Level, pushes: PositionedPush[]): SolutionStep[] {
+  let state = initialState(level);
+  const steps: SolutionStep[] = [];
+  for (const [index, { x, y, direction }] of pushes.entries()) {
+    const push = direction as Direction;
+    const walk = walkBehind(level, state, cellIndex(level, x, y), push, `at ${x},${y} (push ${index + 1})`);
+    for (const walkStep of walk) state = step(level, state, walkStep).state;
+    const result = step(level, state, push);
+    if (result.event.type !== "pushed") throw new Error(`${level.id}: push ${index + 1} at ${x},${y} failed`);
+    state = result.state;
+    steps.push({ walk, push });
+  }
+  return steps;
+}

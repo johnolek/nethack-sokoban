@@ -1,7 +1,7 @@
 import { Tween } from "svelte/motion";
 import { DIRECTION_STEPS, initialState, rollFrames, step, type GameState } from "./engine";
 import { cellIndex, cellX, cellY, type Level } from "./level";
-import { solutionSteps, type WikiSolution } from "./solution";
+import type { SolutionStep } from "./solution";
 
 export const PLAYBACK_SPEEDS = [0.5, 1, 2, 4];
 const FRAME_MS = 45;
@@ -9,7 +9,6 @@ const PUSH_MS = 200;
 
 /** Plays a solution one push at a time: the walk to the boulder, then the push */
 export class SolutionPlayback {
-  readonly solution: WikiSolution;
   /** The board after each number of pushes, from none to all */
   readonly states: GameState[];
   /** The boards to animate for each push: the walk to the boulder, then any roll */
@@ -25,11 +24,10 @@ export class SolutionPlayback {
   // Each Play starts a new session. A loop from an earlier session stops.
   private playSession = 0;
 
-  constructor(level: Level, solution: WikiSolution) {
-    this.solution = solution;
+  constructor(level: Level, steps: SolutionStep[]) {
     const states = [initialState(level)];
     const frames: GameState[][] = [];
-    for (const solutionStep of solutionSteps(level, solution)) {
+    for (const solutionStep of steps) {
       const pushFrames = [states[states.length - 1]];
       for (const direction of solutionStep.walk) {
         pushFrames.push(step(level, pushFrames[pushFrames.length - 1], direction).state);
