@@ -35,7 +35,8 @@ next to the wiki's. It needs a Rust toolchain, and `npm test` builds it.
 node scripts/solve.ts 3a pushes 600 8000 5,3,2,1.5,1
 # Shorten the best saved solution from its end: seconds per ending, megabytes
 node scripts/solve-endings.ts 4a pushes 120 8000
-# Both of the above for every level and objective, two jobs at a time
+# Both of the above for every level and objective, two jobs at a time.
+# Levels already proven optimal are skipped for pushes.
 node scripts/solve-all.ts 600 6000 2
 ```
 
