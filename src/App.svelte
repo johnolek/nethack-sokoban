@@ -268,7 +268,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
-    if ((event.target as HTMLElement).closest(".role-picker")) return;
+    if (event.target instanceof Element && event.target.closest(".role-picker")) return;
     if (playback) {
       handlePlaybackKey(playback, event);
       return;
