@@ -193,7 +193,9 @@
     {/if}
   </div>
 
-  <Board {level} state={attempt.current} {flip} {drawing} ontap={tapSquare} onswipe={moveOnScreen} />
+  <div class="play">
+    <Board {level} state={attempt.current} {flip} {drawing} ontap={tapSquare} onswipe={moveOnScreen} />
+  </div>
 
   <div class="controls">
     <div class="actions">
@@ -227,9 +229,16 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    padding: 0.75rem;
+    padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
+      max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
     max-width: 72rem;
     margin: 0 auto;
+  }
+
+  .play {
+    flex: 1;
+    min-height: 0;
+    display: flex;
   }
 
   .top {
@@ -376,6 +385,37 @@
 
   footer a {
     color: inherit;
+  }
+
+  /* A phone on its side puts the board left of everything else */
+  @media (orientation: landscape) and (max-height: 540px) {
+    .app {
+      display: grid;
+      grid-template-columns: 1fr 18.5rem;
+      grid-template-rows: repeat(5, auto) 1fr;
+      align-content: start;
+      gap: 0.4rem 0.75rem;
+      max-width: none;
+      --pad-button-size: 2.6rem;
+    }
+
+    .app > :not(.play) {
+      grid-column: 2;
+    }
+
+    .play {
+      grid-column: 1;
+      grid-row: 1 / -1;
+    }
+
+    footer,
+    h1 {
+      display: none;
+    }
+
+    .actions {
+      flex-direction: column;
+    }
   }
 
   /* Touch screens get the pad, keyboards get the key help */

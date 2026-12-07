@@ -15,10 +15,9 @@
   interface Props {
     /** The direction pressed, as seen on screen */
     onmove: (direction: Direction) => void;
-    buttonSize?: string;
   }
 
-  let { onmove, buttonSize = "3.25rem" }: Props = $props();
+  let { onmove }: Props = $props();
 
   const BUTTONS: { direction: Direction; label: string; icon: Component }[] = [
     { direction: "y", label: "Up left", icon: IconArrowUpLeft },
@@ -32,7 +31,7 @@
   ];
 </script>
 
-<div class="pad" style:--button-size={buttonSize}>
+<div class="pad">
   {#each BUTTONS as button, index (button.direction)}
     {#if index === 4}
       <span class="center" aria-hidden="true"></span>
@@ -46,8 +45,8 @@
 <style>
   .pad {
     display: grid;
-    grid-template-columns: repeat(3, var(--button-size));
-    grid-template-rows: repeat(3, var(--button-size));
+    grid-template-columns: repeat(3, var(--pad-button-size, 3.25rem));
+    grid-template-rows: repeat(3, var(--pad-button-size, 3.25rem));
     gap: 0.3rem;
     touch-action: manipulation;
   }
