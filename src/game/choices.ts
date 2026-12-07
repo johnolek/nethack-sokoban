@@ -45,8 +45,8 @@ export function solutionChoices(level: Level): SolutionChoice[] {
     let rank = 0;
     for (const [index, solution] of result.solutions.entries()) {
       const steps = pushListSteps(level, solution.pushes);
-      // Only the pushes search has a lower bound proven to never overestimate
-      const proven = index === 0 && !result.timedOut && objective === "pushes";
+      // Only the pushes search has a proven lower bound; reaching it proves the best is optimal
+      const proven = index === 0 && objective === "pushes" && result.lowerBound >= solution.pushCount;
       const candidate = choice(level, `${objective}-${index}`, "solver", objective, rank, proven, result.lowerBound, steps, null);
       // The best stays even when it matches another entry. That keeps its "fewest" label.
       if (index > 0 && seen.has(candidate.signature)) continue;
