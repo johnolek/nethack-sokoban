@@ -1,7 +1,10 @@
+The Sokoban levels in src/game/levels.json are generated from NetHack 5.0's
+dat/soko*.lua.
+Copyright (c) 1998-1999 by Kevin Hugo. NetHack may be freely redistributed.
+
 painted-tiles.png holds twelve 64x64 tiles cut on 2026-12-06 from tiles64.png,
 the "Painted" tile sheet used by nethack.app.
-
 Copyright (c) 2026 Kevin Tam (glorat, https://github.com/glorat)
+Derived from the NetHack tiles.
 
-Derived from the NetHack tiles and distributed under the NetHack General
-Public License (license.txt).
+Both are distributed under the NetHack General Public License (license.txt).

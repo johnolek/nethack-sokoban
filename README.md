@@ -33,4 +33,4 @@ In the repository settings, set Pages' source to GitHub Actions.
 ## License
 
 This project uses the NetHack General Public License, like the NetHack levels and the
-nethack.app tiles it contains. See `LICENSE` and `public/painted-tiles-NOTICE.txt`.
+nethack.app tiles it contains. See `LICENSE` and `public/NOTICE.txt`.
