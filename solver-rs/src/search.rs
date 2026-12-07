@@ -25,9 +25,29 @@ pub struct Options {
     pub solution_count: usize,
     pub time_limit: Duration,
     pub detect_stuck: bool,
-    /// One search phase per weight, sharing the time. Only weight 1 proves a lower bound.
-    pub weights: Vec<f64>,
+    /// The search phases in order, sharing the time
+    pub phases: Vec<Phase>,
     pub memory_bytes: usize,
+}
+
+#[derive(Clone, Copy)]
+pub struct Phase {
+    /// How many times over the search trusts the lower bound. Above 1 finds solutions sooner.
+    pub weight: f64,
+    /// Boulders may rest only within this many squares of where a known solution's boulders rested.
+    /// Such a phase can shorten a solution but proves nothing about the lower bound.
+    pub vicinity: Option<usize>,
+}
+
+impl Phase {
+    /// True when the phase, run to the end, leaves no better solution unfound
+    fn is_exhaustive(&self) -> bool {
+        self.weight == 1.0 && self.vicinity.is_none()
+    }
+
+    fn proves_lower_bound(&self, objective: Objective) -> bool {
+        self.is_exhaustive() && objective == Objective::Pushes
+    }
 }
 
 /// One push: the boulder's square before it moves, and the direction as an index into h, j, k, l
@@ -56,7 +76,7 @@ pub trait Events {
     fn seed_replayed(&mut self, accepted: bool, cost: u32);
     /// A better solution turned up, or the proven lower bound rose
     fn improved(&mut self, outcome: &Outcome);
-    fn progress(&mut self, weight: f64, expanded: u64, stored: usize, bound: u32);
+    fn progress(&mut self, phase: Phase, expanded: u64, stored: usize, bound: u32);
 }
 
 struct PhaseEnd {
@@ -124,8 +144,11 @@ pub struct Search<'a> {
     /// The best solution for each set of plugged boulders, kept across phases
     kept: Vec<Solution>,
     expanded: u64,
-    /// The current phase's weight, doubled so 1.5 stays a whole number
+    phase: Phase,
+    /// The phase's weight, doubled so 1.5 stays a whole number
     doubled_weight: usize,
+    /// Where the phase lets a boulder rest. Empty when it may rest anywhere.
+    may_rest: Vec<bool>,
     /// A path must cost less than this to be worth following
     cost_to_beat: u32,
     /// No solution costs fewer pushes than this. It only rises.
@@ -156,7 +179,9 @@ impl<'a> Search<'a> {
             bound: Bound::new(board),
             kept: Vec::new(),
             expanded: 0,
+            phase: Phase { weight: 1.0, vicinity: None },
             doubled_weight: 2,
+            may_rest: Vec::new(),
             cost_to_beat: NO_COST,
             lower_bound: 0,
             lowest_turned_away: NO_COST,
@@ -192,24 +217,20 @@ impl<'a> Search<'a> {
 
     pub fn run(&mut self, events: &mut dyn Events) -> Outcome {
         let started = Instant::now();
-        let weights = self.options.weights.clone();
-        let mut timed_out = false;
-        for (index, &weight) in weights.iter().enumerate() {
-            let phases_left = (weights.len() - index) as u32;
+        let phases = self.options.phases.clone();
+        let mut timed_out = true;
+        for (index, &phase) in phases.iter().enumerate() {
+            let phases_left = (phases.len() - index) as u32;
             let time_left = self.options.time_limit.saturating_sub(started.elapsed());
-            let phase = self.phase(weight, Instant::now() + time_left / phases_left, events);
-            if weight == 1.0 {
-                timed_out = !phase.exhausted;
-                self.raise_lower_bound(phase.lowest_bound);
+            let end = self.run_phase(phase, Instant::now() + time_left / phases_left, events);
+            if phase.is_exhaustive() {
+                timed_out = !end.exhausted;
+            }
+            if phase.proves_lower_bound(self.options.objective) {
+                self.lower_bound = self.lower_bound.max(end.lowest_bound);
             }
         }
         self.outcome(timed_out)
-    }
-
-    fn raise_lower_bound(&mut self, lower_bound: u32) {
-        if self.options.objective == Objective::Pushes {
-            self.lower_bound = self.lower_bound.max(lower_bound);
-        }
     }
 
     fn outcome(&self, timed_out: bool) -> Outcome {
@@ -227,7 +248,7 @@ impl<'a> Search<'a> {
     /// Weighted phases look for runners-up too, so they follow paths that beat the worst solution kept.
     /// The last phase only has to prove the best one.
     fn refresh_cost_to_beat(&mut self) {
-        if self.doubled_weight == 2 {
+        if self.phase.weight == 1.0 {
             self.cost_to_beat = self.best_cost();
             return;
         }
@@ -240,8 +261,10 @@ impl<'a> Search<'a> {
         2 * cost as usize + self.doubled_weight * bound as usize
     }
 
-    fn phase(&mut self, weight: f64, deadline: Instant, events: &mut dyn Events) -> PhaseEnd {
-        self.doubled_weight = (weight * 2.0).round() as usize;
+    fn run_phase(&mut self, phase: Phase, deadline: Instant, events: &mut dyn Events) -> PhaseEnd {
+        self.phase = phase;
+        self.doubled_weight = (phase.weight * 2.0).round() as usize;
+        self.may_rest = phase.vicinity.map_or(Vec::new(), |vicinity| self.squares_near_solutions(vicinity));
         self.refresh_cost_to_beat();
         self.table.clear();
         self.open.clear();
@@ -254,17 +277,17 @@ impl<'a> Search<'a> {
             let lowest_bound = self.table.cost(slot) as u32 + self.table.bound(slot) as u32;
             if lowest_bound >= self.cost_to_beat {
                 // At weight 1 the open list is in this order, so nothing left can pay off either
-                if weight == 1.0 {
+                if phase.weight == 1.0 {
                     break;
                 }
                 continue;
             }
-            if weight == 1.0 && lowest_bound > self.lower_bound && self.options.objective == Objective::Pushes {
+            if phase.proves_lower_bound(self.options.objective) && lowest_bound > self.lower_bound {
                 self.lower_bound = lowest_bound;
                 events.improved(&self.outcome(true));
             }
             if self.expanded % EXPANSIONS_BETWEEN_CLOCK_CHECKS == 0 {
-                events.progress(weight, self.expanded, self.table.stored(), lowest_bound);
+                events.progress(phase, self.expanded, self.table.stored(), lowest_bound);
                 if Instant::now() > deadline {
                     self.open.push(priority, slot);
                     return PhaseEnd { exhausted: false, lowest_bound: self.lowest_open_bound() };
@@ -325,12 +348,17 @@ impl<'a> Search<'a> {
                     continue;
                 }
                 let Some(outcome) = self.board.push(&self.occupied, open_traps, from, direction) else { continue };
+                if !self.may_rest.is_empty() && outcome.rested_at.is_some_and(|rested_at| !self.may_rest[rested_at]) {
+                    continue;
+                }
                 let step_cost = match self.options.objective {
                     Objective::Pushes => 1,
                     Objective::Moves => self.walk.distances[behind] as u32 + u32::from(!outcome.hero_stayed),
                 };
                 if outcome.open_traps == 0 {
-                    self.keep_solution_through(slot, (from, direction), events);
+                    if cost + step_cost < self.cost_to_beat {
+                        self.keep_solution_through(slot, (from, direction), cost + step_cost, events);
+                    }
                     continue;
                 }
                 self.child_boulders.clone_from(&boulders);
@@ -401,11 +429,78 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn keep_solution_through(&mut self, slot: u32, last_push: Push, events: &mut dyn Events) {
+    /// `cost` is what the solution through `slot` and then `last_push` costs
+    fn keep_solution_through(&mut self, slot: u32, last_push: Push, cost: u32, events: &mut dyn Events) {
         let mut pushes = self.pushes_to(slot);
         pushes.push(last_push);
+        // A search that reaches the goal reaches it thousands of ways. Most plug the same boulders at no less cost.
+        let plugged_boulders = self.plugged_boulders(&pushes);
+        if self.kept.iter().any(|kept| kept.plugged_boulders == plugged_boulders && kept.cost <= cost) {
+            return;
+        }
         let solution = self.replay(&pushes).expect("the search only makes legal pushes");
         self.keep_if_distinct(solution, events);
+    }
+
+    /// Every square within `vicinity` squares, diagonals included, of where a kept solution's boulder stands at any time
+    fn squares_near_solutions(&self, vicinity: usize) -> Vec<bool> {
+        let board = self.board;
+        let mut near = vec![false; board.size];
+        for solution in &self.kept {
+            let mut position = self.start.clone();
+            let mut occupied = vec![0u8; board.size];
+            for &cell in &position.boulders {
+                near[cell] = true;
+            }
+            for &(from, direction) in &solution.pushes {
+                position.occupy(&mut occupied);
+                let outcome = board.push(&occupied, position.open_traps, from, direction).expect("a kept solution's pushes are legal");
+                position.vacate(&mut occupied);
+                if let Some(rested_at) = outcome.rested_at {
+                    near[rested_at] = true;
+                }
+                position = position.after_push(from, &outcome);
+            }
+        }
+        let width = board.width as isize;
+        for _ in 0..vicinity {
+            let marked: Vec<Cell> = (0..board.size).filter(|&cell| near[cell]).collect();
+            for cell in marked {
+                for offset in [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1] {
+                    near[cell.wrapping_add_signed(offset)] = true;
+                }
+            }
+        }
+        near
+    }
+
+    /// Starting squares of the boulders these pushes drop into a pit or hole, as "x,y", sorted
+    fn plugged_boulders(&self, pushes: &[Push]) -> Vec<String> {
+        let board = self.board;
+        let mut occupied = vec![0u8; board.size];
+        self.start.occupy(&mut occupied);
+        let mut open_traps = self.start.open_traps;
+        // Each boulder's square now and at the start
+        let mut origins: Vec<(Cell, Cell)> = self.start.boulders.iter().map(|&cell| (cell, cell)).collect();
+        let mut plugged_boulders = Vec::new();
+        for &(from, direction) in pushes {
+            let outcome = board.push(&occupied, open_traps, from, direction).expect("the pushes are legal");
+            let moved = origins.iter().position(|&(cell, _)| cell == from).expect("a boulder stands on the pushed square");
+            occupied[from] -= 1;
+            match outcome.rested_at {
+                Some(rested_at) => {
+                    occupied[rested_at] += 1;
+                    origins[moved].0 = rested_at;
+                }
+                None => {
+                    let (_, origin) = origins.remove(moved);
+                    plugged_boulders.push(format!("{},{}", board.x(origin), board.y(origin)));
+                }
+            }
+            open_traps = outcome.open_traps;
+        }
+        plugged_boulders.sort();
+        plugged_boulders
     }
 
     fn keep_if_distinct(&mut self, solution: Solution, events: &mut dyn Events) {
@@ -421,57 +516,39 @@ impl<'a> Search<'a> {
 
     /// The pushes that lead from the start to a stored position
     fn pushes_to(&self, slot: u32) -> Vec<Push> {
+        let mut occupied = vec![0u8; self.board.size];
         let mut pushes = Vec::new();
         let mut child = slot;
         while self.table.parent(child) != NO_PARENT {
             let parent = self.table.parent(child);
-            pushes.push(self.push_between(parent, child));
+            pushes.push(self.push_between(parent, child, &mut occupied));
             child = parent;
         }
         pushes.reverse();
         pushes
     }
 
-    /// The push that turns one stored position into another
-    fn push_between(&self, parent: u32, child: u32) -> Push {
-        let mut boulders = Vec::new();
-        let (open_traps, hero) = self.packing.unpack(self.table.key(parent), &mut boulders);
-        let child_key = self.table.key(child).to_vec();
-        let mut key = vec![0u8; child_key.len()];
-        let parent_position = Position { boulders, open_traps, hero };
-        // The search's own grids hold the position being expanded
-        let mut occupied = vec![0u8; self.board.size];
-        let mut walk = Walk::new(self.board);
-        parent_position.occupy(&mut occupied);
-        self.board.walk_distances(hero, open_traps, &occupied, &mut walk);
-        let mut found = None;
-        for &from in &parent_position.boulders {
-            for direction in 0..4 {
-                if !self.board.can_stand_behind(&walk, from, direction) {
-                    continue;
-                }
-                let Some(outcome) = self.board.push(&occupied, open_traps, from, direction) else { continue };
-                let next = parent_position.after_push(from, &outcome);
-                let key_hero = self.key_hero(&next);
-                self.packing.pack(&next.boulders, next.open_traps, key_hero, &mut key);
-                if key == child_key {
-                    found = Some((from, direction));
-                }
-            }
+    /// The push that turns one stored position into another. `occupied` is a grid of zeros.
+    fn push_between(&self, parent: u32, child: u32, occupied: &mut [u8]) -> Push {
+        let mut parent_boulders = Vec::new();
+        let mut child_boulders = Vec::new();
+        let (parent_traps, _) = self.packing.unpack(self.table.key(parent), &mut parent_boulders);
+        let (child_traps, _) = self.packing.unpack(self.table.key(child), &mut child_boulders);
+        let moved = first_missing(&parent_boulders, &child_boulders);
+        let from = parent_boulders[moved];
+        for &cell in &parent_boulders {
+            occupied[cell] += 1;
         }
-        found.expect("a stored position is one push from its parent")
-    }
-
-    /// The hero square a position is stored under
-    fn key_hero(&self, position: &Position) -> Cell {
-        if self.options.objective == Objective::Moves {
-            return position.hero;
+        let direction = (0..4).find(|&direction| {
+            let Some(outcome) = self.board.push(occupied, parent_traps, from, direction) else { return false };
+            let mut pushed_boulders = parent_boulders.clone();
+            move_boulder(&mut pushed_boulders, moved, outcome.rested_at);
+            outcome.open_traps == child_traps && pushed_boulders == child_boulders
+        });
+        for &cell in &parent_boulders {
+            occupied[cell] = 0;
         }
-        let mut occupied = vec![0u8; self.board.size];
-        let mut walk = Walk::new(self.board);
-        position.occupy(&mut occupied);
-        self.board.walk_distances(position.hero, position.open_traps, &occupied, &mut walk);
-        walk.representative()
+        (from, direction.expect("a stored position is one push from its parent"))
     }
 
     /// Plays the pushes from the start. None when one is illegal or pits and holes are left open.
@@ -481,9 +558,6 @@ impl<'a> Search<'a> {
         let mut occupied = vec![0u8; board.size];
         let mut walk = Walk::new(board);
         let mut position = self.start.clone();
-        // Each boulder's square now and at the start
-        let mut origins: Vec<(Cell, Cell)> = position.boulders.iter().map(|&cell| (cell, cell)).collect();
-        let mut plugged_boulders = Vec::new();
         let mut move_count = 0;
         for &(from, direction) in pushes {
             position.occupy(&mut occupied);
@@ -494,25 +568,16 @@ impl<'a> Search<'a> {
             position.vacate(&mut occupied);
             let outcome = outcome?;
             move_count += walk.distances[behind] as u32 + u32::from(!outcome.hero_stayed);
-            let moved = origins.iter().position(|&(cell, _)| cell == from).expect("a boulder stands on the pushed square");
-            match outcome.rested_at {
-                Some(rested_at) => origins[moved].0 = rested_at,
-                None => {
-                    let (_, origin) = origins.remove(moved);
-                    plugged_boulders.push(format!("{},{}", board.x(origin), board.y(origin)));
-                }
-            }
             position = position.after_push(from, &outcome);
         }
         if position.open_traps != 0 {
             return None;
         }
-        plugged_boulders.sort();
         let cost = match self.options.objective {
             Objective::Pushes => pushes.len() as u32,
             Objective::Moves => move_count,
         };
-        Some(Solution { pushes: pushes.to_vec(), move_count, plugged_boulders, cost })
+        Some(Solution { pushes: pushes.to_vec(), move_count, plugged_boulders: self.plugged_boulders(pushes), cost })
     }
 }
 
@@ -523,4 +588,19 @@ fn move_boulder(boulders: &mut Vec<Cell>, index: usize, rested_at: Option<Cell>)
         let sorted_place = boulders.partition_point(|&cell| cell < rested_at);
         boulders.insert(sorted_place, rested_at);
     }
+}
+
+/// Where the sorted list `before` holds a square that the sorted list `after` lacks
+fn first_missing(before: &[Cell], after: &[Cell]) -> usize {
+    let mut after_index = 0;
+    for (index, &cell) in before.iter().enumerate() {
+        while after_index < after.len() && after[after_index] < cell {
+            after_index += 1;
+        }
+        if after.get(after_index) != Some(&cell) {
+            return index;
+        }
+        after_index += 1;
+    }
+    panic!("the lists hold the same squares");
 }

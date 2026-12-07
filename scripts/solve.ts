@@ -1,7 +1,8 @@
 // Runs the Rust solver on one level and writes src/game/solved/<level>-<objective>.json.
 // Build it first: cargo build --release --manifest-path solver-rs/Cargo.toml
-// Run: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [weights]
-// weights is a comma list such as 5,3,2,1.5,1
+// Run: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [phases]
+// phases is a comma list of search weights such as 5,3,2,1.5,1 that share the time.
+// 3@1 is weight 3 with boulders kept within 1 square of where a known solution's boulders rested.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -11,11 +12,11 @@ import { findLevel } from "../src/game/level.ts";
 import { SOLUTIONS, solutionSteps } from "../src/game/solution.ts";
 import type { Objective, SolverLevel, SolverPush, SolverResult } from "../src/solver/solver.ts";
 
-const [levelId, objectiveArgument, secondsArgument = "3600", memoryArgument = "8000", weightsArgument = "5,3,2,1.5,1"] =
+const [levelId, objectiveArgument, secondsArgument = "3600", memoryArgument = "8000", phasesArgument = "5,3,2,1.5,1"] =
   process.argv.slice(2);
 const objective = objectiveArgument as Objective;
 if (!levelId || (objective !== "pushes" && objective !== "moves")) {
-  console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [weights]");
+  console.error("usage: node scripts/solve.ts <level> <pushes|moves> [seconds] [memory megabytes] [phases]");
   process.exit(1);
 }
 
@@ -51,6 +52,11 @@ function savedResult(savedObjective: Objective): SolverResult | null {
   return JSON.parse(readFileSync(file, "utf8")) as SolverResult;
 }
 
+function phase(text: string): { weight: number; vicinity?: number } {
+  const [weight, vicinity] = text.split("@").map(Number);
+  return vicinity === undefined ? { weight } : { weight, vicinity };
+}
+
 // Every saved solution is a seed, so a run never ends with a worse file than it started with
 const savedSolutions = (["pushes", "moves"] as Objective[]).flatMap((saved) => savedResult(saved)?.solutions ?? []);
 const request = {
@@ -59,7 +65,7 @@ const request = {
   solutionCount: 3,
   timeLimitSeconds: Number(secondsArgument),
   memoryMegabytes: Number(memoryArgument),
-  weights: weightsArgument.split(",").map(Number),
+  phases: phasesArgument.split(",").map(phase),
   seeds: [wikiPushes(levelId), ...savedSolutions.map((solution) => solution.pushes)],
   provenLowerBound: savedResult(objective)?.lowerBound ?? 0,
 };

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{Board, DIRECTION_KEYS};
 use crate::level::Level;
-use crate::search::{Events, Objective, Options, Outcome, Push, Search};
+use crate::search::{Events, Objective, Options, Outcome, Phase, Push, Search};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,7 +19,7 @@ struct Request {
     solution_count: usize,
     time_limit_seconds: f64,
     memory_megabytes: usize,
-    weights: Vec<f64>,
+    phases: Vec<PhaseLine>,
     #[serde(default)]
     disable_pruning: bool,
     /// Known solutions to start from, such as the wiki's
@@ -28,6 +28,13 @@ struct Request {
     /// A lower bound an earlier run proved
     #[serde(default)]
     proven_lower_bound: u32,
+}
+
+#[derive(Deserialize)]
+struct PhaseLine {
+    weight: f64,
+    #[serde(default)]
+    vicinity: Option<usize>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -110,18 +117,19 @@ impl Events for Reporter<'_> {
     }
 
     fn improved(&mut self, outcome: &Outcome) {
-        let best = outcome.solutions.first().map_or(0, |solution| solution.pushes.len());
+        let best = outcome.solutions.first().map_or(String::from("none"), |solution| format!("{} pushes / {} moves", solution.pushes.len(), solution.move_count));
         let seconds = self.started.elapsed().as_secs_f64();
-        eprintln!("{}: best {best} pushes, lower bound {}, {} expanded, {seconds:.1}s", self.label, outcome.lower_bound, outcome.expanded);
+        eprintln!("{}: best {best}, lower bound {}, {} expanded, {seconds:.1}s", self.label, outcome.lower_bound, outcome.expanded);
         self.write_result(outcome);
     }
 
-    fn progress(&mut self, weight: f64, expanded: u64, stored: usize, bound: u32) {
+    fn progress(&mut self, phase: Phase, expanded: u64, stored: usize, bound: u32) {
         if self.last_progress.elapsed() < Duration::from_secs(SECONDS_BETWEEN_PROGRESS_LINES) {
             return;
         }
         self.last_progress = Instant::now();
-        eprintln!("{} w{weight}: {expanded} expanded, {stored} stored, bound {bound}", self.label);
+        let vicinity = phase.vicinity.map_or(String::new(), |vicinity| format!(" within {vicinity}"));
+        eprintln!("{} weight {}{vicinity}: {expanded} expanded, {stored} stored, bound {bound}", self.label, phase.weight);
     }
 }
 
@@ -140,7 +148,7 @@ pub fn run() -> Result<(), String> {
         solution_count: request.solution_count,
         time_limit: Duration::from_secs_f64(request.time_limit_seconds),
         detect_stuck: !request.disable_pruning,
-        weights: request.weights.clone(),
+        phases: request.phases.iter().map(|phase| Phase { weight: phase.weight, vicinity: phase.vicinity }).collect(),
         memory_bytes: request.memory_megabytes * 1024 * 1024,
     };
     let mut search = Search::new(&board, &request.level, options)?;

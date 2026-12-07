@@ -33,7 +33,7 @@ function rustPushes(level: Level, positions: EnginePosition[]): string[][] {
 
 /** The Rust solver's final result: the last line it writes */
 function rustSolve(level: Level, objective: Objective, disablePruning: boolean): SolverResult {
-  const request = { level, objective, solutionCount: 1, timeLimitSeconds: 30, memoryMegabytes: 64, weights: [1], disablePruning };
+  const request = { level, objective, solutionCount: 1, timeLimitSeconds: 30, memoryMegabytes: 64, phases: [{ weight: 1 }], disablePruning };
   const lines = rustSolver("solve", JSON.stringify(request)).trimEnd().split("\n");
   return JSON.parse(lines[lines.length - 1]) as SolverResult;
 }
