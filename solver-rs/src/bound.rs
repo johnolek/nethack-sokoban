@@ -1,14 +1,41 @@
-//! A lower bound on the pushes left: each open pit or hole needs its own boulder, and a boulder
-//! needs at least as many pushes as it would alone on the board.
-
-use std::collections::HashMap;
+//! A lower bound on the pushes left. Each open pit or hole needs its own boulder, and that boulder
+//! needs at least as many pushes as it would alone on the board with every other trap filled in.
 
 use crate::board::{Board, Cell, UNREACHABLE};
 
+const NO_WAY: u32 = u32::MAX;
+const MOST_ASSIGNMENT_ENTRIES: usize = 1024;
+
 pub struct Bound<'a> {
-    lone_distances_by_open_traps: HashMap<u32, Vec<u16>>,
-    costs: Vec<u16>,
+    groups: Vec<TrapGroup>,
     lone: LoneBoulder<'a>,
+    /// The groups with a trap still open in the position being judged, and how many each has
+    open_groups: Vec<(usize, usize)>,
+    usable_boulders: Vec<Cell>,
+    /// `fewest[filled]` is the fewest pushes that plug `filled` traps of each open group
+    fewest: Vec<u32>,
+}
+
+/// Traps that cost the same number of pushes from every square that is not a trap, such as the holes
+/// behind one rolling-boulder trap. Any grouping keeps the bound from overestimating, because a
+/// group charges each square the cheapest of its traps.
+struct TrapGroup {
+    traps: u32,
+    /// The fewest pushes that plug one of these traps with a lone boulder starting on each square
+    distances: Vec<u16>,
+}
+
+impl TrapGroup {
+    fn costs_the_same_off_traps(&self, board: &Board, distances: &[u16]) -> bool {
+        (0..board.size).all(|cell| board.trap_bit[cell].is_some() || self.distances[cell] == distances[cell])
+    }
+
+    fn add(&mut self, traps: u32, distances: &[u16]) {
+        self.traps |= traps;
+        for (cheapest, &distance) in self.distances.iter_mut().zip(distances) {
+            *cheapest = (*cheapest).min(distance);
+        }
+    }
 }
 
 struct LoneBoulder<'a> {
@@ -20,44 +47,96 @@ struct LoneBoulder<'a> {
 impl<'a> Bound<'a> {
     pub fn new(board: &'a Board) -> Bound<'a> {
         let lone = LoneBoulder { board, no_boulders: vec![0; board.size], checking: Vec::new() };
-        Bound { lone_distances_by_open_traps: HashMap::new(), costs: Vec::new(), lone }
+        let mut groups: Vec<TrapGroup> = Vec::new();
+        for bit in 0..32 {
+            let trap = 1u32 << bit;
+            if board.all_traps & trap == 0 {
+                continue;
+            }
+            let distances = lone.distances(trap);
+            match groups.iter_mut().find(|group| group.costs_the_same_off_traps(board, &distances)) {
+                Some(group) => group.add(trap, &distances),
+                None => groups.push(TrapGroup { traps: trap, distances }),
+            }
+        }
+        // The assignment table has one entry per way to count plugged traps in each group
+        while groups.iter().map(|group| group.traps.count_ones() as usize + 1).product::<usize>() > MOST_ASSIGNMENT_ENTRIES {
+            let merged = groups.pop().expect("one group alone fits the table");
+            groups.last_mut().expect("one group alone fits the table").add(merged.traps, &merged.distances);
+        }
+        Bound { groups, lone, open_groups: Vec::new(), usable_boulders: Vec::new(), fewest: Vec::new() }
     }
 
     /// At least this many pushes are left, or None when too few boulders can still plug anything.
     /// With `detect_stuck` off, only boulders on squares with no way to a trap count as lost.
+    ///
+    /// Each open trap is plugged by a different boulder. That boulder never enters another open
+    /// trap, so its pushes are legal on a board where it is alone and the other traps are floor.
+    /// The cheapest way to hand every open trap its own boulder at those costs is the bound.
     pub fn pushes_left(&mut self, boulders: &[Cell], open_traps: u32, occupied: &[u8], detect_stuck: bool) -> Option<u32> {
-        let needed = open_traps.count_ones() as usize;
-        if needed == 0 {
-            return Some(0);
+        self.open_groups.clear();
+        for (index, group) in self.groups.iter().enumerate() {
+            let open = (group.traps & open_traps).count_ones() as usize;
+            if open > 0 {
+                self.open_groups.push((index, open));
+            }
         }
-        if !self.lone_distances_by_open_traps.contains_key(&open_traps) {
-            let distances = self.lone.distances(open_traps);
-            self.lone_distances_by_open_traps.insert(open_traps, distances);
-        }
-        let distances = &self.lone_distances_by_open_traps[&open_traps];
-        self.costs.clear();
+        self.usable_boulders.clear();
         for &cell in boulders {
-            if distances[cell] == UNREACHABLE {
+            if self.is_dead_square(cell, open_traps) {
                 continue;
             }
-            if detect_stuck && !self.lone.can_still_plug(distances, open_traps, occupied, cell) {
+            if detect_stuck && !self.lone.can_still_plug(&self.groups, open_traps, occupied, cell) {
                 continue;
             }
-            self.costs.push(distances[cell]);
+            self.usable_boulders.push(cell);
         }
-        if self.costs.len() < needed {
-            return None;
-        }
-        self.costs.sort_unstable();
-        Some(self.costs[..needed].iter().map(|&cost| cost as u32).sum())
+        self.cheapest_assignment()
     }
+
+    fn is_dead_square(&self, cell: Cell, open_traps: u32) -> bool {
+        is_dead_square(&self.groups, cell, open_traps)
+    }
+
+    /// The fewest pushes that give every open trap one of the usable boulders, or None when they run short.
+    /// It fills a table over "how many traps of each group are plugged so far", one boulder at a time.
+    fn cheapest_assignment(&mut self) -> Option<u32> {
+        let table_size: usize = self.open_groups.iter().map(|&(_, open)| open + 1).product();
+        self.fewest.clear();
+        self.fewest.resize(table_size, NO_WAY);
+        self.fewest[0] = 0;
+        for &cell in &self.usable_boulders {
+            // From the fullest entry down, so this boulder is not handed two traps
+            for filled in (0..table_size).rev() {
+                if self.fewest[filled] == NO_WAY {
+                    continue;
+                }
+                let mut stride = 1;
+                for &(group, open) in &self.open_groups {
+                    let distance = self.groups[group].distances[cell];
+                    let has_room = filled / stride % (open + 1) < open;
+                    if has_room && distance != UNREACHABLE {
+                        let with_boulder = self.fewest[filled] + distance as u32;
+                        self.fewest[filled + stride] = self.fewest[filled + stride].min(with_boulder);
+                    }
+                    stride *= open + 1;
+                }
+            }
+        }
+        let all_plugged = self.fewest[table_size - 1];
+        (all_plugged != NO_WAY).then_some(all_plugged)
+    }
+}
+
+/// True when a lone boulder on `cell` has no way to any open trap
+fn is_dead_square(groups: &[TrapGroup], cell: Cell, open_traps: u32) -> bool {
+    groups.iter().all(|group| group.traps & open_traps == 0 || group.distances[cell] == UNREACHABLE)
 }
 
 impl LoneBoulder<'_> {
 
-    /// The fewest pushes to plug any open pit or hole with a lone boulder starting on each square.
-    /// Never more than the boulder needs in the real game: replayed here, each of its real pushes is
-    /// allowed, and it lands where it did or drops into a trap that was plugged by then.
+    /// The fewest pushes that drop a lone boulder from each square into one of `open_traps`.
+    /// The hero may stand on any square but a wall, so every push the real game allows is allowed here.
     fn distances(&self, open_traps: u32) -> Vec<u16> {
         let board = self.board;
         let mut result = vec![UNREACHABLE; board.size];
@@ -98,7 +177,7 @@ impl LoneBoulder<'_> {
     /// False when the boulder on `cell` can never plug a trap.
     /// Its next push needs an axis with no wall or stuck boulder beside it, and lands where it would
     /// alone on the board. If every such landing has no way to a trap, the boulder is lost.
-    fn can_still_plug(&mut self, distances: &[u16], open_traps: u32, occupied: &[u8], cell: Cell) -> bool {
+    fn can_still_plug(&mut self, groups: &[TrapGroup], open_traps: u32, occupied: &[u8], cell: Cell) -> bool {
         let board = self.board;
         for (stride, directions) in [(1, [0, 3]), (board.width, [1, 2])] {
             self.checking.clear();
@@ -110,7 +189,7 @@ impl LoneBoulder<'_> {
                 let Some(outcome) = board.push(&self.no_boulders, open_traps, cell, direction) else { continue };
                 match outcome.rested_at {
                     None => return true,
-                    Some(rested_at) if distances[rested_at] != UNREACHABLE => return true,
+                    Some(rested_at) if !is_dead_square(groups, rested_at, open_traps) => return true,
                     Some(_) => {}
                 }
             }
