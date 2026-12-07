@@ -8,7 +8,7 @@ import {
   type StepEvent,
 } from "./engine";
 import type { Level } from "./level";
-import { loadAttempt, saveAttempt, type Action } from "./storage";
+import type { Action, SavedAttempt } from "./storage";
 
 export type AttemptEvent = StepEvent | { type: "unreachable" };
 
@@ -25,11 +25,14 @@ export class Attempt {
   solved = $derived(isSolved(this.current));
   canUndo = $derived(this.states.length > 1);
 
-  constructor(level: Level) {
+  constructor(level: Level, saved: SavedAttempt | null = null) {
     this.level = level;
     this.states = [initialState(level)];
-    const saved = loadAttempt(level.id);
     if (saved) this.replay(saved.actions, saved.undos);
+  }
+
+  snapshot(): SavedAttempt {
+    return { actions: this.actions, undos: this.undos };
   }
 
   /** Steps the hero along an unflipped direction */
@@ -58,7 +61,6 @@ export class Attempt {
     this.undos += 1;
     this.lastEvent = null;
     this.walk = null;
-    this.save();
   }
 
   restart(): void {
@@ -67,7 +69,6 @@ export class Attempt {
     this.undos = 0;
     this.lastEvent = null;
     this.walk = null;
-    this.save();
   }
 
   private perform(action: Action): void {
@@ -76,7 +77,6 @@ export class Attempt {
     if (after === before) return;
     this.states = [...this.states, after];
     this.actions = [...this.actions, action];
-    this.save();
   }
 
   /** Plays every step of `action` and keeps the last step's event */
@@ -110,9 +110,5 @@ export class Attempt {
     this.actions = actions.slice(0, states.length - 1);
     this.undos = undos;
     this.lastEvent = null;
-  }
-
-  private save(): void {
-    saveAttempt(this.level.id, { actions: this.actions, undos: this.undos });
   }
 }

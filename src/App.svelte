@@ -1,16 +1,33 @@
 <script lang="ts">
-  import { IconArrowBackUp, IconFlipHorizontal, IconFlipVertical, IconRefresh } from "@tabler/icons-svelte-runes";
+  import {
+    IconArrowBackUp,
+    IconFlipHorizontal,
+    IconFlipVertical,
+    IconRefresh,
+    IconStairsUp,
+  } from "@tabler/icons-svelte-runes";
   import { Tween } from "svelte/motion";
   import { fade } from "svelte/transition";
   import Board from "./components/Board.svelte";
   import DirectionPad from "./components/DirectionPad.svelte";
   import { Attempt, type AttemptEvent } from "./game/attempt.svelte";
+  import { FLOOR_COUNT } from "./game/deal";
   import { boulderCount, DIRECTIONS, hasBoulder, step, type Direction, type GameState } from "./game/engine";
   import { cellIndex, countOpenTraps, LEVELS, type Level } from "./game/level";
   import { levelDirection, parseRoute, routeHash, type Flip } from "./game/orientation";
-  import { loadDrawing, saveDrawing, type Drawing } from "./game/storage";
+  import { Run } from "./game/run.svelte";
+  import {
+    loadAttempt,
+    loadDrawing,
+    loadRun,
+    saveAttempt,
+    saveDrawing,
+    saveRun,
+    type Drawing,
+  } from "./game/storage";
 
-  const RESTART_CONFIRM_MS = 3000;
+  const RUN_HASH = "#run";
+  const CONFIRM_MS = 3000;
   const FADE_MS = 150;
   const WALK_STEP_MS = 45;
 
@@ -46,11 +63,18 @@
   };
 
   let route = $state.raw(parseRoute(location.hash));
-  let level = $derived(route.level);
-  let flip = $derived(route.flip);
-  let attempt = $derived(new Attempt(level));
+  let inRun = $state(location.hash === RUN_HASH);
+  let run: Run | null = $state.raw(savedRun() ?? (location.hash === RUN_HASH ? Run.deal(Date.now()) : null));
+
+  let practiceLevel = $derived(route.level);
+  let practiceAttempt = $derived(new Attempt(practiceLevel, loadAttempt(practiceLevel.id)));
+  let activeRun = $derived(inRun ? run : null);
+  let attempt = $derived(activeRun ? activeRun.attempt : practiceAttempt);
+  let level = $derived(activeRun ? activeRun.level : practiceLevel);
+  let flip = $derived(activeRun ? activeRun.flip : route.flip);
+
   let drawing: Drawing = $state(loadDrawing());
-  let confirmingRestart = $state(false);
+  let confirming = $state(false);
 
   let openTraps = $derived(countOpenTraps(attempt.current.traps));
   let boulders = $derived(boulderCount(attempt.current));
@@ -61,7 +85,7 @@
       return result.event.type === "pushed";
     }),
   );
-  let nextLevel = $derived(LEVELS[LEVELS.indexOf(level) + 1]);
+  let nextLevel = $derived(LEVELS[LEVELS.indexOf(practiceLevel) + 1]);
   let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let fadeMs = reducedMotion ? 0 : FADE_MS;
 
@@ -70,12 +94,25 @@
   let shownState = $derived(walkingState(attempt, walkProgress.current));
 
   $effect(() => {
+    saveAttempt(practiceAttempt.level.id, practiceAttempt.snapshot());
+  });
+
+  $effect(() => {
+    if (run) saveRun(run.snapshot());
+  });
+
+  $effect(() => {
     const walk = attempt.walk;
     if (!walk) return;
     const squares = walk.length - 1;
     walkProgress.set(0, { duration: 0 });
     walkProgress.set(squares, { duration: reducedMotion ? 0 : squares * WALK_STEP_MS });
   });
+
+  function savedRun(): Run | null {
+    const saved = loadRun();
+    return saved ? new Run(saved) : null;
+  }
 
   /** The hero partway along the last walk, until the walk has played out */
   function walkingState(attempt: Attempt, progress: number): GameState {
@@ -113,19 +150,48 @@
     return null;
   }
 
+  function countText(count: number, one: string, many: string): string {
+    return `${count} ${count === 1 ? one : many}`;
+  }
+
+  function flipText(flip: Flip): string {
+    if (flip.horizontal && flip.vertical) return "flipped H and V";
+    if (flip.horizontal) return "flipped H";
+    if (flip.vertical) return "flipped V";
+    return "not flipped";
+  }
+
+  function durationText(ms: number): string {
+    const totalSeconds = Math.round(ms / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = String(totalSeconds % 60).padStart(2, "0");
+    if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`;
+    return `${minutes}:${seconds}`;
+  }
+
+  function showHash(): void {
+    route = parseRoute(location.hash);
+    inRun = location.hash === RUN_HASH;
+    if (inRun && !run) run = Run.deal(Date.now());
+  }
+
   function showRoute(nextLevel: Level, nextFlip: Flip): void {
     location.hash = routeHash({ level: nextLevel, flip: nextFlip });
   }
 
   function moveOnScreen(direction: Direction): void {
-    attempt.move(levelDirection(flip, direction));
+    const levelStep = levelDirection(flip, direction);
+    if (activeRun) activeRun.move(levelStep, Date.now());
+    else attempt.move(levelStep);
   }
 
   /** A tap walks to the square and never pushes */
   function tapSquare(x: number, y: number): void {
     const target = cellIndex(level, x, y);
     if (hasBoulder(attempt.current, target)) return;
-    attempt.travel(target);
+    if (activeRun) activeRun.travel(target, Date.now());
+    else attempt.travel(target);
   }
 
   function chooseDrawing(choice: Drawing): void {
@@ -133,21 +199,27 @@
     saveDrawing(choice);
   }
 
-  function restart(): void {
-    if (!confirmingRestart) {
-      confirmingRestart = true;
-      setTimeout(() => (confirmingRestart = false), RESTART_CONFIRM_MS);
+  /** Restart and New run wipe progress and take a second tap to confirm */
+  function confirmThen(action: () => void): void {
+    if (!confirming) {
+      confirming = true;
+      setTimeout(() => (confirming = false), CONFIRM_MS);
       return;
     }
-    confirmingRestart = false;
-    attempt.restart();
+    confirming = false;
+    action();
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (event.key === "<" && activeRun) {
+      event.preventDefault();
+      activeRun.climb();
+      return;
+    }
     const undoChord = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z";
     if (undoChord || (!event.ctrlKey && !event.metaKey && (event.key === "Backspace" || event.key === "z"))) {
       event.preventDefault();
-      attempt.undo();
+      if (!activeRun) attempt.undo();
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -158,39 +230,43 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} onhashchange={() => (route = parseRoute(location.hash))} />
+<svelte:window onkeydown={handleKeydown} onhashchange={showHash} />
 
 <main class="app">
   <header class="top">
     <h1>NetHack Sokoban</h1>
+    <a href={RUN_HASH} class="run-link" class:current={inRun} aria-current={inRun ? "page" : undefined}>Full run</a>
     <nav class="levels" aria-label="Levels">
       {#each LEVELS as choice (choice.id)}
+        {@const current = !inRun && choice === practiceLevel}
         <a
-          href={routeHash({ level: choice, flip })}
-          class:current={choice === level}
-          aria-current={choice === level ? "page" : undefined}>{choice.id}</a
+          href={routeHash({ level: choice, flip: route.flip })}
+          class:current
+          aria-current={current ? "page" : undefined}>{choice.id}</a
         >
       {/each}
     </nav>
   </header>
 
   <div class="toolbar">
-    <div class="group" role="group" aria-label="Orientation">
-      <button
-        type="button"
-        aria-pressed={flip.horizontal}
-        onclick={() => showRoute(level, { ...flip, horizontal: !flip.horizontal })}
-      >
-        <IconFlipHorizontal size={18} /> Flip H
-      </button>
-      <button
-        type="button"
-        aria-pressed={flip.vertical}
-        onclick={() => showRoute(level, { ...flip, vertical: !flip.vertical })}
-      >
-        <IconFlipVertical size={18} /> Flip V
-      </button>
-    </div>
+    {#if !activeRun}
+      <div class="group" role="group" aria-label="Orientation">
+        <button
+          type="button"
+          aria-pressed={flip.horizontal}
+          onclick={() => showRoute(level, { ...flip, horizontal: !flip.horizontal })}
+        >
+          <IconFlipHorizontal size={18} /> Flip H
+        </button>
+        <button
+          type="button"
+          aria-pressed={flip.vertical}
+          onclick={() => showRoute(level, { ...flip, vertical: !flip.vertical })}
+        >
+          <IconFlipVertical size={18} /> Flip V
+        </button>
+      </div>
+    {/if}
     <div class="group" role="group" aria-label="Drawing">
       <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
@@ -198,19 +274,47 @@
   </div>
 
   <dl class="counts">
-    <div><dt>Moves</dt><dd>{attempt.current.moves}</dd></div>
-    <div><dt>Pushes</dt><dd>{attempt.current.pushes}</dd></div>
-    <div class:used={attempt.undos > 0}><dt>Undos</dt><dd>{attempt.undos}</dd></div>
+    {#if activeRun}
+      <div><dt>Floor</dt><dd>{activeRun.floorIndex + 1} of {FLOOR_COUNT}</dd></div>
+      <div><dt>Moves</dt><dd>{activeRun.totalMoves()}</dd></div>
+      <div><dt>Pushes</dt><dd>{activeRun.totalPushes()}</dd></div>
+    {:else}
+      <div><dt>Moves</dt><dd>{attempt.current.moves}</dd></div>
+      <div><dt>Pushes</dt><dd>{attempt.current.pushes}</dd></div>
+      <div class:used={attempt.undos > 0}><dt>Undos</dt><dd>{attempt.undos}</dd></div>
+    {/if}
     <div><dt>Holes left</dt><dd>{openTraps}</dd></div>
     <div><dt>Spare boulders</dt><dd>{boulders - openTraps}</dd></div>
   </dl>
 
   <div class="message" aria-live="polite">
-    {#if attempt.solved}
+    {#if activeRun?.finished}
+      <div class="summary" in:fade={{ duration: fadeMs }}>
+        <p class="solved">Run complete</p>
+        <ul>
+          {#each activeRun.floors as floor, index (index)}
+            {@const result = activeRun.results[index]}
+            <li>
+              Floor {index + 1}: {floor.levelId}, {flipText(floor.flip)}. {countText(result.moves, "move", "moves")},
+              {countText(result.pushes, "push", "pushes")}.
+            </li>
+          {/each}
+        </ul>
+        <p>
+          Total: {durationText((activeRun.finishedAt ?? 0) - activeRun.startedAt)}, {countText(
+            activeRun.totalMoves(),
+            "move",
+            "moves",
+          )}, {countText(activeRun.totalPushes(), "push", "pushes")}.
+        </p>
+      </div>
+    {:else if activeRun && attempt.solved}
+      <p class="solved" in:fade={{ duration: fadeMs }}>Head up the stairs.</p>
+    {:else if !activeRun && attempt.solved}
       <p class="solved" in:fade={{ duration: fadeMs }}>
         Solved with {attempt.undos} {attempt.undos === 1 ? "undo" : "undos"}.
         {#if nextLevel}
-          <a href={routeHash({ level: nextLevel, flip })}>Play {nextLevel.id}</a>
+          <a href={routeHash({ level: nextLevel, flip: route.flip })}>Play {nextLevel.id}</a>
         {/if}
       </p>
     {:else if message}
@@ -226,13 +330,30 @@
 
   <div class="controls">
     <div class="actions">
-      <button type="button" class="action" disabled={!attempt.canUndo} onclick={() => attempt.undo()}>
-        <IconArrowBackUp size={20} /> Undo
-      </button>
-      <button type="button" class="action" class:confirming={confirmingRestart} onclick={restart}>
-        <IconRefresh size={20} />
-        {confirmingRestart ? "Tap again to restart" : "Restart"}
-      </button>
+      {#if activeRun}
+        {#if activeRun.canClimb}
+          <button type="button" class="action" in:fade={{ duration: fadeMs }} onclick={() => activeRun.climb()}>
+            <IconStairsUp size={20} /> Go up
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="action"
+          class:confirming
+          onclick={() => confirmThen(() => (run = Run.deal(Date.now())))}
+        >
+          <IconRefresh size={20} />
+          {confirming ? "Tap again to start a new run" : "New run"}
+        </button>
+      {:else}
+        <button type="button" class="action" disabled={!attempt.canUndo} onclick={() => attempt.undo()}>
+          <IconArrowBackUp size={20} /> Undo
+        </button>
+        <button type="button" class="action" class:confirming onclick={() => confirmThen(() => attempt.restart())}>
+          <IconRefresh size={20} />
+          {confirming ? "Tap again to restart" : "Restart"}
+        </button>
+      {/if}
     </div>
     <div class="pad">
       <DirectionPad onmove={moveOnScreen} {pushDirections} />
@@ -241,7 +362,11 @@
 
   <footer>
     <p class="keys">
-      Move with the arrow keys, hjklyubn or the numpad. Tap a square to walk there. Undo with Backspace or z.
+      {#if activeRun}
+        Move with the arrow keys, hjklyubn or the numpad. Tap a square to walk there. Climb with &lt;.
+      {:else}
+        Move with the arrow keys, hjklyubn or the numpad. Tap a square to walk there. Undo with Backspace or z.
+      {/if}
     </p>
     <p>
       Levels from NetHack 5.0. Painted tiles by Kevin Tam. Both under the
@@ -287,7 +412,8 @@
     gap: 0.2rem;
   }
 
-  .levels a {
+  .levels a,
+  .run-link {
     padding: 0.15rem 0.4rem;
     font-size: 0.92rem;
     border-radius: 0.4rem;
@@ -301,7 +427,8 @@
     margin-right: 0.2rem;
   }
 
-  .levels a.current {
+  .levels a.current,
+  .run-link.current {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
@@ -381,6 +508,12 @@
 
   .message p {
     margin: 0;
+  }
+
+  .summary ul {
+    margin: 0.25rem 0;
+    padding: 0;
+    list-style: none;
   }
 
   .solved {
