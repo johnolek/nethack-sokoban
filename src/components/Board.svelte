@@ -1,6 +1,6 @@
 <script lang="ts">
   import tilesUrl from "../assets/painted-tiles.png";
-  import { directionFor, type Direction, type GameState } from "../game/engine";
+  import type { GameState } from "../game/engine";
   import { groundGlyph, objectGlyph, type Glyph } from "../game/glyph";
   import { levelHeight, levelWidth, type Level } from "../game/level";
   import { flipX, flipY, type Flip } from "../game/orientation";
@@ -13,11 +13,9 @@
     drawing: Drawing;
     /** Unflipped coordinates of the square tapped */
     ontap: (x: number, y: number) => void;
-    /** The direction swiped, as seen on screen */
-    onswipe: (direction: Direction) => void;
   }
 
-  let { level, state, flip, drawing, ontap, onswipe }: Props = $props();
+  let { level, state, flip, drawing, ontap }: Props = $props();
 
   // The order of the squares in painted-tiles.png
   const TILE_ORDER: Glyph[] = [
@@ -53,7 +51,6 @@
 
   // Terminal character cells are about 0.6 as wide as they are tall
   const ASCII_CELL_ASPECT = 0.6;
-  const SWIPE_MIN_PX = 24;
   const MAX_TILE_PX = 48;
   const MAX_ASCII_CELL_WIDTH_PX = 26;
 
@@ -100,35 +97,15 @@
     return ASCII[square.object ?? square.ground];
   }
 
-  let pointerStart: { x: number; y: number } | null = null;
-
-  function handlePointerDown(event: PointerEvent): void {
-    pointerStart = { x: event.clientX, y: event.clientY };
-  }
-
-  function handlePointerUp(event: PointerEvent): void {
-    if (!pointerStart) return;
-    const dx = event.clientX - pointerStart.x;
-    const dy = event.clientY - pointerStart.y;
-    pointerStart = null;
-    if (Math.hypot(dx, dy) >= SWIPE_MIN_PX) {
-      onswipe(swipeDirection(dx, dy));
-      return;
-    }
+  function handleClick(event: MouseEvent): void {
     const square = (event.target as HTMLElement).closest<HTMLElement>("[data-x]");
     if (square) ontap(Number(square.dataset.x), Number(square.dataset.y));
-  }
-
-  /** The nearest of the eight directions to the swipe's angle */
-  function swipeDirection(dx: number, dy: number): Direction {
-    const octant = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
-    const stepX = Math.round(Math.cos((octant * Math.PI) / 4));
-    const stepY = Math.round(Math.sin((octant * Math.PI) / 4));
-    return directionFor(stepX, stepY)!;
   }
 </script>
 
 <div class="board-area">
+  <!-- Keys move the hero from the window, so clicks here are a pointer shortcut -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
     class="board {drawing}"
     role="application"
@@ -138,9 +115,7 @@
     style:--cell-aspect={cellAspect}
     style:--max-cell-width="{maxCellWidthPx}px"
     style:--tile-count={TILE_ORDER.length}
-    onpointerdown={handlePointerDown}
-    onpointerup={handlePointerUp}
-    onpointercancel={() => (pointerStart = null)}
+    onclick={handleClick}
   >
     {#each squares as square (`${square.x},${square.y}`)}
       {#if drawing === "ascii"}
@@ -173,7 +148,7 @@
     grid-template-columns: repeat(var(--columns), var(--cell-width));
     grid-template-rows: repeat(var(--rows), calc(var(--cell-width) / var(--cell-aspect)));
     background: #000;
-    touch-action: none;
+    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
     cursor: pointer;

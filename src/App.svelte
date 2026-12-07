@@ -4,8 +4,8 @@
   import Board from "./components/Board.svelte";
   import DirectionPad from "./components/DirectionPad.svelte";
   import { Attempt, type AttemptEvent } from "./game/attempt.svelte";
-  import { boulderCount, directionFor, type Direction } from "./game/engine";
-  import { cellIndex, cellX, cellY, countOpenTraps, LEVELS, type Level } from "./game/level";
+  import { boulderCount, hasBoulder, type Direction } from "./game/engine";
+  import { cellIndex, countOpenTraps, LEVELS, type Level } from "./game/level";
   import { levelDirection, parseRoute, routeHash, type Flip } from "./game/orientation";
   import { loadDrawing, saveDrawing, type Drawing } from "./game/storage";
 
@@ -89,16 +89,11 @@
     attempt.move(levelDirection(flip, direction));
   }
 
-  /** A tap next to the hero steps there and pushes any boulder. A tap farther away walks. */
+  /** A tap walks to the square and never pushes */
   function tapSquare(x: number, y: number): void {
-    const dx = x - cellX(level, attempt.current.player);
-    const dy = y - cellY(level, attempt.current.player);
-    const adjacentDirection = directionFor(dx, dy);
-    if (adjacentDirection) {
-      attempt.move(adjacentDirection);
-      return;
-    }
-    attempt.travel(cellIndex(level, x, y));
+    const target = cellIndex(level, x, y);
+    if (hasBoulder(attempt.current, target)) return;
+    attempt.travel(target);
   }
 
   function chooseDrawing(choice: Drawing): void {
@@ -194,7 +189,7 @@
   </div>
 
   <div class="play">
-    <Board {level} state={attempt.current} {flip} {drawing} ontap={tapSquare} onswipe={moveOnScreen} />
+    <Board {level} state={attempt.current} {flip} {drawing} ontap={tapSquare} />
   </div>
 
   <div class="controls">
