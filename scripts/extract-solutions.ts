@@ -97,6 +97,44 @@ function pushes(lines: string[]): [string, string][] {
   return result;
 }
 
+/** Wiki markup reduced to the plain words a reader sees */
+function plainText(wikitext: string): string {
+  return wikitext
+    .replace(/'{2,3}/g, "")
+    .replace(/\[\[[^|\]]*\|([^\]]*)\]\]/g, "$1")
+    .replace(/\[\[([^\]]*)\]\]/g, "$1")
+    .replace(/\[https?:\/\/\S+ ([^\]]*)\]/g, "$1")
+    .replace(/\{\{[^}]*\}\}/g, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The walkthrough's prose, each paragraph tied to the first push line after it.
+ * Paragraphs before the notation explanation describe the page, not a stage, so they are left out.
+ */
+function notes(lines: string[]): { pushLine: number; text: string }[] {
+  const result: { pushLine: number; text: string }[] = [];
+  let pushLine = 0;
+  let pastNotation = false;
+  for (const line of lines) {
+    if (line.startsWith(" ")) {
+      pushLine += [...line.matchAll(PUSH_PATTERN)].length;
+      continue;
+    }
+    const text = plainText(line);
+    if (!text) continue;
+    if (/shortened to/.test(text)) {
+      pastNotation = true;
+      continue;
+    }
+    // Pointers to videos are not about a stage of the solution
+    if (pastNotation && !/video/i.test(text)) result.push({ pushLine, text });
+  }
+  return result;
+}
+
 const dumpPath = process.argv[2];
 if (!dumpPath) {
   console.error("usage: node scripts/extract-solutions.ts <nethackwiki-dump.xml>");
@@ -113,7 +151,7 @@ const solutions = Object.fromEntries(
     const lines = strategyLines(page);
     const letters = alignLetters(level.id, firstMapLetters(lines), level);
     const url = `${WIKI_PAGE_URL_PREFIX}${pageTitle(level.id).replace(/ /g, "_")}`;
-    return [level.id, { url, letters, pushes: pushes(lines) }];
+    return [level.id, { url, letters, pushes: pushes(lines), notes: notes(lines) }];
   }),
 );
 const outputPath = new URL("../src/game/solutions.json", import.meta.url);

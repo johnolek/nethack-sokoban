@@ -17,6 +17,8 @@ export interface WikiSolution {
   letters: Record<string, number[]>;
   /** Letter, then that boulder's pushes as movement keys */
   pushes: string[][];
+  /** The walkthrough's prose, each tied to the first push line after it */
+  notes: { pushLine: number; text: string }[];
 }
 
 export const SOLUTIONS = solutionData as Record<string, WikiSolution>;
@@ -25,6 +27,8 @@ export const SOLUTIONS = solutionData as Record<string, WikiSolution>;
 export interface SolutionStep {
   walk: Direction[];
   push: Direction;
+  /** For a wiki solution, the push line in the walkthrough this push comes from */
+  pushLine?: number;
 }
 
 /**
@@ -37,7 +41,7 @@ export function solutionSteps(level: Level, solution: WikiSolution): SolutionSte
   for (const [letter, [x, y]] of Object.entries(solution.letters)) positions.set(letter, cellIndex(level, x, y));
   let state = initialState(level);
   const steps: SolutionStep[] = [];
-  for (const [letter, directions] of solution.pushes) {
+  for (const [pushLine, [letter, directions]] of solution.pushes.entries()) {
     let rolledTo: Direction | null = null;
     for (const push of directions as Iterable<Direction>) {
       const boulder = positions.get(letter);
@@ -56,7 +60,7 @@ export function solutionSteps(level: Level, solution: WikiSolution): SolutionSte
       else positions.set(letter, boulderAfter);
       if (result.event.rolled) rolledTo = push;
       state = result.state;
-      steps.push({ walk, push });
+      steps.push({ walk, push, pushLine });
       if (isSolved(state)) return steps;
     }
   }
@@ -101,4 +105,15 @@ export function pushListSteps(level: Level, pushes: PositionedPush[]): SolutionS
     steps.push({ walk, push });
   }
   return steps;
+}
+
+/** The walkthrough's note for the stage a push belongs to, or null before the first note */
+export function wikiNote(solution: WikiSolution, pushLine: number): string | null {
+  const earlier = solution.notes.filter((note) => note.pushLine <= pushLine);
+  if (earlier.length === 0) return null;
+  const stageLine = earlier[earlier.length - 1].pushLine;
+  return earlier
+    .filter((note) => note.pushLine === stageLine)
+    .map((note) => note.text)
+    .join(" ");
 }

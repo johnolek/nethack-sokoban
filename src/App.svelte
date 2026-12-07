@@ -477,8 +477,16 @@
     {#if playback && choice}
       <p>
         {#if choice.url}
-          Solution from <a href={choice.url}>NetHackWiki</a>, under
-          <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
+          {@const note = choice.notes[Math.min(playback.pushesShown, choice.notes.length - 1)]}
+          {#if note}
+            {#key note}
+              <span class="note" in:fade={{ duration: fadeMs }}>{note}</span>
+            {/key}
+          {/if}
+          <span class="credit">
+            Solution from <a href={choice.url}>NetHackWiki</a>, under
+            <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
+          </span>
         {:else if choice.rank > 0}
           Found by this app's solver. It plugs the holes with different boulders than the solutions above it.
         {:else if choice.proven}
@@ -818,6 +826,19 @@
     margin: 0.25rem 0;
     padding: 0;
     list-style: none;
+  }
+
+  .note {
+    display: block;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 0.95rem;
+    margin-bottom: 0.2rem;
+  }
+
+  .credit {
+    display: block;
+    color: var(--muted);
+    font-size: 0.8rem;
   }
 
   .warning {

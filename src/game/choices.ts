@@ -1,7 +1,7 @@
 import type { Objective, SolverResult } from "../solver/solver";
 import { DIRECTION_STEPS, initialState, step } from "./engine";
 import type { Level } from "./level";
-import { pushListSteps, SOLUTIONS, solutionSteps, type SolutionStep } from "./solution";
+import { pushListSteps, SOLUTIONS, solutionSteps, wikiNote, type SolutionStep } from "./solution";
 
 // Written by scripts/solve.ts, one file per level and objective
 const SOLVER_RESULTS = import.meta.glob<SolverResult>("./solved/*.json", { eager: true, import: "default" });
@@ -23,6 +23,8 @@ export interface SolutionChoice {
   url: string | null;
   /** Each push as the boulder's square and direction, to tell identical solutions apart */
   signature: string;
+  /** The walkthrough's note for each push; empty for the solver's solutions */
+  notes: (string | null)[];
 }
 
 export function solverResult(levelId: string, objective: Objective): SolverResult | null {
@@ -32,7 +34,10 @@ export function solverResult(levelId: string, objective: Objective): SolverResul
 /** The wiki's solution, then each objective's best and runners-up. A runner-up already listed is left out. */
 export function solutionChoices(level: Level): SolutionChoice[] {
   const wiki = SOLUTIONS[level.id];
-  const choices = [choice(level, "wiki", "wiki", null, 0, false, 0, solutionSteps(level, wiki), wiki.url)];
+  const wikiSteps = solutionSteps(level, wiki);
+  const wikiChoice = choice(level, "wiki", "wiki", null, 0, false, 0, wikiSteps, wiki.url);
+  wikiChoice.notes = wikiSteps.map((solutionStep) => wikiNote(wiki, solutionStep.pushLine ?? 0));
+  const choices = [wikiChoice];
   const seen = new Set([choices[0].signature]);
   for (const objective of ["pushes", "moves"] as Objective[]) {
     const result = solverResult(level.id, objective);
@@ -73,5 +78,5 @@ function choice(
     state = step(level, state, solutionStep.push).state;
   }
   const signature = pushes.join(" ");
-  return { id, source, objective, rank, proven, lowerBound, steps, pushCount: state.pushes, moveCount: state.moves, url, signature };
+  return { id, source, objective, rank, proven, lowerBound, steps, pushCount: state.pushes, moveCount: state.moves, url, signature, notes: [] };
 }

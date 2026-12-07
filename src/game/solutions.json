@@ -116,6 +116,28 @@
     "E",
     "kllljjhjjjjhhhhhhhhkkkkkk"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "This is the starting position. First, clear the way into the lower right room:"
+   },
+   {
+    "pushLine": 3,
+    "text": "Clear the lower right room:"
+   },
+   {
+    "pushLine": 10,
+    "text": "Pick up the two scrolls of earth as soon as possible to ensure that no monsters get a hold of them; remember to verify their beatitude before reading them in Sokoban, and only do so if you have misplaced or broken some other boulders."
+   },
+   {
+    "pushLine": 10,
+    "text": "Clean the upper right room. There are several ways to do this, with one displayed below:"
+   },
+   {
+    "pushLine": 15,
+    "text": "Take one of the remaining boulders and finish the level:"
+   }
   ]
  },
  "1b": {
@@ -219,6 +241,28 @@
     "C",
     "jlllllllljjjjjjjhhhhhhhhkkkklll"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "Make some room and move to the lower right room:"
+   },
+   {
+    "pushLine": 4,
+    "text": "Pick up the two scrolls of earth as soon as possible to ensure that no monsters get a hold of them; remember to verify their beatitude before reading them in Sokoban, and only do so if you have misplaced or broken some other boulders."
+   },
+   {
+    "pushLine": 4,
+    "text": "Then, clean the lower right room:"
+   },
+   {
+    "pushLine": 11,
+    "text": "Finish the level with three of the remaining boulders:"
+   },
+   {
+    "pushLine": 14,
+    "text": "The level is now finished. Remember to check under the A boulder for possible usable objects; note that you can now push it diagonally if you want to use it after clearing the level."
+   }
   ]
  },
  "2a": {
@@ -414,6 +458,48 @@
     "F",
     "h"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "The key to this level is being able to walk around the shape in the bottom right. F, K and M prevent this in the starting layout, and P prevents you from getting near to that shape."
+   },
+   {
+    "pushLine": 0,
+    "text": "Clear a space above F. I move B next to the bottom-right shape, but I'll move it away again soon."
+   },
+   {
+    "pushLine": 2,
+    "text": "Move P so that I can get past, N to give me space to put K, and O and M so I can get up to F."
+   },
+   {
+    "pushLine": 6,
+    "text": "Clear enough space around the bottom-right shape so I can walk around it."
+   },
+   {
+    "pushLine": 9,
+    "text": "Finish the bottom half (M, N, K, L, P, I and J)."
+   },
+   {
+    "pushLine": 20,
+    "text": "Get into the space above B."
+   },
+   {
+    "pushLine": 24,
+    "text": "Finish B, E, H and G."
+   },
+   {
+    "pushLine": 28,
+    "text": "The level is now finished, but you will still need to move the A or C blocks to walk between your finishing position (as well as the stairs up) and the stairs down. How to fix this depends on which direction you approach the blockage from as follows:"
+   },
+   {
+    "pushLine": 28,
+    "text": "If you start from < or @:"
+   },
+   {
+    "pushLine": 29,
+    "text": "If you start from >"
+   }
   ]
  },
  "2b": {
@@ -581,6 +667,28 @@
     "I",
     "jhhhllllllljjllllllllllllllll"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "Make way to the fourth room (lower right) by storing boulders in earlier rooms. It is not necessary to store as many boulders as in this example:"
+   },
+   {
+    "pushLine": 4,
+    "text": "Clear the 4th room with the exception of I and Q:"
+   },
+   {
+    "pushLine": 12,
+    "text": "Clear the 3rd room (lower left) with the exception of F:"
+   },
+   {
+    "pushLine": 15,
+    "text": "Clear the 2nd room (upper left) with the exception of B, and finish off with the two boulders from the 4th room.:"
+   },
+   {
+    "pushLine": 20,
+    "text": "The level is now finished:"
+   }
   ]
  },
  "3a": {
@@ -716,6 +824,24 @@
     "C",
     "jjljjjjjjlllllllllll"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "First clear up the lower part of the room. The opening move is the only one possible. Make sure you move the O boulder out of the way when finishing the L boulder:"
+   },
+   {
+    "pushLine": 8,
+    "text": "Clear the upper left corner, boulders G and F. Now enter the small room in the middle and finish boulder M. Then enter the room just above J and finish I and H:"
+   },
+   {
+    "pushLine": 14,
+    "text": "Enter the top room through A and push C out:"
+   },
+   {
+    "pushLine": 16,
+    "text": "The level is now finished. All boulders can still be moved around freely and should be checked for wands or rings."
+   }
   ]
  },
  "3b": {
@@ -835,6 +961,24 @@
     "K",
     "jjhhhlllllllllllllll"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "Clear the lower left, make sure you move J to the right and do L before J, then clear A and B:"
+   },
+   {
+    "pushLine": 6,
+    "text": "Clearing the top room is probably the hardest part of the level. Push E up and enter the top room by moving D down, so you can remove F and then E:"
+   },
+   {
+    "pushLine": 13,
+    "text": "Fill the last two holes with I and K:"
+   },
+   {
+    "pushLine": 15,
+    "text": "The level is now finished. Remember to check under and behind the unmoved boulders for usable items."
+   }
   ]
  },
  "4a": {
@@ -1018,6 +1162,28 @@
     "E",
     "hhhjjjhhhjjjkkkklllkkkhkkkllllllllllllllll"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "Store some boulders of the 3rd room in the 4th and make some way:"
+   },
+   {
+    "pushLine": 6,
+    "text": "Push G and H out of the way so you can move some of the boulders of the 1st room to the 3rd and 4th room:"
+   },
+   {
+    "pushLine": 10,
+    "text": "It is also possible to push D into the 4th room under J and move C to where D is now if you want some more leeway to move boulders around. Now everything is set up to start filling holes. Cleanup most of rooms 2 and 3:"
+   },
+   {
+    "pushLine": 19,
+    "text": "Now there are only a few boulders left with a lot of space. The boulders in room 4 can be cleared directly, the boulders in room 1 and 3 should first be moved through room 3 and 4 respectively:"
+   },
+   {
+    "pushLine": 26,
+    "text": "In the large room behind the door is a treasure zoo. Behind one of the three doors in the zoo is a square with the prize item atop a burnt \"Elbereth\" and a cursed scroll of scare monster. Also remember to check under the boulders O and Q for possible usable items."
+   }
   ]
  },
  "4b": {
@@ -1229,6 +1395,36 @@
     "Q",
     "kkhkkkkkkkllllllllllllllllll"
    ]
+  ],
+  "notes": [
+   {
+    "pushLine": 0,
+    "text": "The general strategy for this level is to enter through the right room into the middle of the left room. There the boulders should be organized precisely so that the left room can be cleared."
+   },
+   {
+    "pushLine": 0,
+    "text": "At first the T boulder should be pushed into the right room, because the entrance above the T should stay clear:"
+   },
+   {
+    "pushLine": 5,
+    "text": "In the left room align the boulders to form a 2x3 area in which you are able to turn boulders around. These moves are the most crucial to successfully finishing this level:"
+   },
+   {
+    "pushLine": 9,
+    "text": "Finish boulder A by moving C around. Then finish F through the 2x3 area and clear C and D:"
+   },
+   {
+    "pushLine": 15,
+    "text": "Clear the rest of the left room:"
+   },
+   {
+    "pushLine": 20,
+    "text": "Now it is possible to either clear the remaining boulders in the left room, or continue with the middle and right room. Note that to move T we must pass to the north opening of the small room with the stairs:"
+   },
+   {
+    "pushLine": 31,
+    "text": "In the large room behind the door is a treasure zoo. Behind one of the three doors in the zoo is a square with the prize item atop a burnt \"Elbereth\" and a cursed scroll of scare monster. Also remember to check under boulder S for usable items."
+   }
   ]
  }
 }
