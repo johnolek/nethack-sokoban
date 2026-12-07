@@ -4,12 +4,20 @@ import { LEVELS } from "./level";
 import { solutionChoices, solverResult } from "./choices";
 import { pushListSteps } from "./solution";
 
-describe("solver solutions", () => {
+describe("solutionChoices", () => {
+  for (const level of LEVELS) {
+    it(`lists the wiki solution first for ${level.id}`, () => {
+      const [first] = solutionChoices(level);
+      expect(first.source).toBe("wiki");
+      expect(first.url).toContain(level.id);
+    });
+  }
+
   for (const level of LEVELS) {
     for (const objective of ["pushes", "moves"] as const) {
       const result = solverResult(level.id, objective);
       if (!result) continue;
-      it(`for ${level.id} by ${objective} replay to a solved level with the counts the solver claims`, () => {
+      it(`has solver solutions for ${level.id} by ${objective} that replay to a solved level with the counts the solver claims`, () => {
         for (const solution of result.solutions) {
           let state = initialState(level);
           for (const solutionStep of pushListSteps(level, solution.pushes)) {
@@ -22,7 +30,7 @@ describe("solver solutions", () => {
         }
       });
 
-      it(`for ${level.id} by ${objective} are no worse than the wiki's`, () => {
+      it(`has a best solver solution for ${level.id} by ${objective} no worse than the wiki's`, () => {
         const choices = solutionChoices(level);
         const wiki = choices.find((choice) => choice.source === "wiki")!;
         const best = result.solutions[0];
