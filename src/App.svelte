@@ -28,6 +28,7 @@
   import { Run } from "./game/run.svelte";
   import { solutionChoices, type SolutionChoice } from "./game/choices";
   import { firstHopelessState, isHopeless } from "./game/hopeless";
+  import { loadRecords, saveRecords, withLevelSolve, withRunFinished } from "./game/records";
   import { hintLevel, knownHint, knownPushes, lastKnownState, type KnownPush } from "./game/hint";
   import type { HintRequest } from "./game/hint.worker";
   import type { SolverPush } from "./solver/solver";
@@ -112,6 +113,7 @@
 
   let drawing: Drawing = $state(loadDrawing());
   let zoom = $state(true);
+  let records = $state.raw(loadRecords());
   // A hint holds only while the attempt has as many boards as when it was given
   let hint = $state.raw<{ stateCount: number; push: KnownPush } | null>(null);
   let noHint = $state.raw<{ stateCount: number; lastKnown: number } | null>(null);
@@ -246,8 +248,31 @@
 
   function moveOnScreen(direction: Direction): void {
     const levelStep = levelDirection(flip, direction);
-    if (activeRun) activeRun.move(levelStep, Date.now());
-    else attempt.move(levelStep);
+    recordingProgress(() => {
+      if (activeRun) activeRun.move(levelStep, Date.now());
+      else attempt.move(levelStep);
+    });
+  }
+
+  /** Records a solve or a finished run when this action is the one that completes it */
+  function recordingProgress(action: () => void): void {
+    const solvingAttempt = attempt;
+    const wasSolved = solvingAttempt.solved;
+    const runWasFinished = activeRun?.finished ?? true;
+    action();
+    if (!wasSolved && solvingAttempt.solved) {
+      const solved = solvingAttempt.current;
+      records = withLevelSolve(records, solvingAttempt.level.id, {
+        moves: solved.moves,
+        pushes: solved.pushes,
+        undos: solvingAttempt.undos,
+        hints: solvingAttempt.hints,
+      });
+    }
+    if (activeRun && !runWasFinished && activeRun.finished) {
+      records = withRunFinished(records, { ms: activeRun.finishedAt! - activeRun.startedAt, moves: activeRun.totalMoves() });
+    }
+    saveRecords(records);
   }
 
   /** A tap walks to the square and never pushes */
@@ -255,8 +280,10 @@
     if (playback) return;
     const target = cellIndex(level, x, y);
     if (hasBoulder(attempt.current, target)) return;
-    if (activeRun) activeRun.travel(target, Date.now());
-    else attempt.travel(target);
+    recordingProgress(() => {
+      if (activeRun) activeRun.travel(target, Date.now());
+      else attempt.travel(target);
+    });
   }
 
   function chooseRole(choice: Role): void {
@@ -472,6 +499,13 @@
     <div><dt>Holes left</dt><dd>{openTraps}</dd></div>
     <div><dt>Spare boulders</dt><dd>{boulders - openTraps}</dd></div>
   </dl>
+  {#if !activeRun && !playback && records.levels[level.id]}
+    {@const best = records.levels[level.id]}
+    <p class="best">
+      Your best: {countText(best.fewestMoves, "move", "moves")}, {countText(best.fewestPushes, "push", "pushes")}.
+      Solved {countText(best.solves, "time", "times")}, {best.cleanSolves} without undo or hint.
+    </p>
+  {/if}
 
   <div class="message" aria-live="polite">
     {#if playback && choice}
@@ -517,6 +551,12 @@
             "moves",
           )}, {countText(activeRun.totalPushes(), "push", "pushes")}.
         </p>
+        {#if records.run}
+          <p>
+            Your fastest run: {durationText(records.run.fastestMs)}. Your fewest moves in a run:
+            {records.run.fewestMoves}.
+          </p>
+        {/if}
       </div>
     {:else if brokenAt !== null}
       <div class="warning" in:fade={{ duration: fadeMs }}>
@@ -549,7 +589,9 @@
       <p class="solved" in:fade={{ duration: fadeMs }}>Head up the stairs.</p>
     {:else if !activeRun && attempt.solved}
       <p class="solved" in:fade={{ duration: fadeMs }}>
-        Solved with {attempt.undos} {attempt.undos === 1 ? "undo" : "undos"}.
+        Solved with {countText(attempt.undos, "undo", "undos")}{attempt.hints > 0
+          ? ` and ${countText(attempt.hints, "hint", "hints")}`
+          : ""}.
         {#if nextLevel}
           <a href={routeHash({ level: nextLevel, flip: route.flip })}>Play {nextLevel.id}</a>
         {/if}
@@ -828,6 +870,12 @@
     list-style: none;
   }
 
+  .best {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
   .note {
     display: block;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -889,7 +937,7 @@
     .app {
       display: grid;
       grid-template-columns: 1fr 18.5rem;
-      grid-template-rows: repeat(5, auto) 1fr;
+      grid-template-rows: repeat(6, auto) 1fr;
       align-content: start;
       gap: 0.4rem 0.75rem;
       max-width: none;
