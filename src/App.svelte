@@ -84,7 +84,12 @@
   let run: Run | null = $state.raw(savedRun() ?? (location.hash === RUN_HASH ? Run.deal(Date.now()) : null));
 
   let practiceLevel = $derived(route.level);
-  let practiceAttempt = $derived(new Attempt(practiceLevel, loadAttempt(practiceLevel.id)));
+  // Bumped when the saved attempt is replaced, so it loads again
+  let attemptVersion = $state(0);
+  let practiceAttempt = $derived.by(() => {
+    void attemptVersion;
+    return new Attempt(practiceLevel, loadAttempt(practiceLevel.id));
+  });
   let activeRun = $derived(inRun ? run : null);
   let attempt = $derived(activeRun ? activeRun.attempt : practiceAttempt);
   let level = $derived(activeRun ? activeRun.level : practiceLevel);
@@ -267,6 +272,15 @@
     playback.pause();
     if (forward) playback.forward();
     else playback.back();
+  }
+
+  /** Ends playback and continues from the pushes shown so far as a normal attempt */
+  function playFromHere(playback: SolutionPlayback, choice: SolutionChoice): void {
+    playback.pause();
+    const actions = choice.steps.slice(0, playback.pushesShown).map((solutionStep) => [...solutionStep.walk, solutionStep.push]);
+    saveAttempt(practiceLevel.id, { actions, undos: 0 });
+    attemptVersion += 1;
+    showingSolution = false;
   }
 
   function togglePlayback(playback: SolutionPlayback): void {
@@ -476,6 +490,9 @@
             <IconPlayerTrackNext size={20} />
           </button>
         </div>
+        {#if choice}
+          <button type="button" class="action" onclick={() => playFromHere(playback, choice)}>Play from here</button>
+        {/if}
         <div class="group" role="group" aria-label="Playback speed">
           {#each PLAYBACK_SPEEDS as speed (speed)}
             <button
