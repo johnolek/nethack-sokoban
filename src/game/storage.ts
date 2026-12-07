@@ -38,6 +38,7 @@ const ATTEMPT_KEY_PREFIX = "sokoban.attempt.";
 const DRAWING_KEY = "sokoban.drawing";
 const RUN_KEY = "sokoban.run";
 const ROLE_KEY = "sokoban.role";
+const ZOOM_KEY = "sokoban.zoom";
 const SEX_KEY = "sokoban.sex";
 
 function attemptKey(levelId: string): string {
@@ -83,6 +84,15 @@ export function loadDrawing(): Drawing {
 
 export function saveDrawing(drawing: Drawing): void {
   localStorage.setItem(DRAWING_KEY, drawing);
+}
+
+/** Off unless chosen, so a phone shows the whole level for planning */
+export function loadZoom(): boolean {
+  return localStorage.getItem(ZOOM_KEY) === "on";
+}
+
+export function saveZoom(zoom: boolean): void {
+  localStorage.setItem(ZOOM_KEY, zoom ? "on" : "off");
 }
 
 export function loadRole(): Role {

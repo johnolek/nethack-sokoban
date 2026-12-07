@@ -38,11 +38,13 @@
     loadRole,
     loadRun,
     loadSex,
+    loadZoom,
     saveAttempt,
     saveDrawing,
     saveRole,
     saveRun,
     saveSex,
+    saveZoom,
     type Drawing,
     type Role,
     type Sex,
@@ -112,7 +114,7 @@
   let playback = $derived(choice ? new SolutionPlayback(practiceLevel, choice.steps) : null);
 
   let drawing: Drawing = $state(loadDrawing());
-  let zoom = $state(true);
+  let zoom = $state(loadZoom());
   let records = $state.raw(loadRecords());
   // A hint holds only while the attempt has as many boards as when it was given
   let hint = $state.raw<{ stateCount: number; push: KnownPush } | null>(null);
@@ -284,6 +286,11 @@
       if (activeRun) activeRun.travel(target, Date.now());
       else attempt.travel(target);
     });
+  }
+
+  function toggleZoom(): void {
+    zoom = !zoom;
+    saveZoom(zoom);
   }
 
   function chooseRole(choice: Role): void {
@@ -471,7 +478,7 @@
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
     </div>
     {#if canZoom}
-      <button type="button" aria-pressed={zoom} onclick={() => (zoom = !zoom)}>
+      <button type="button" aria-pressed={zoom} onclick={toggleZoom}>
         <IconZoomIn size={18} /> Zoom
       </button>
     {/if}
