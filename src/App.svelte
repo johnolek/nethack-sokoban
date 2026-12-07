@@ -377,9 +377,11 @@
           Found by this app's solver. It plugs the holes with different boulders than the solutions above it.
         {:else if choice.proven}
           Found by this app's solver. No solution needs fewer {choice.objective}.
-        {:else}
+        {:else if choice.lowerBound > 0}
           Found by this app's solver. A better one may exist. None can use fewer than {choice.lowerBound}
           {choice.objective}.
+        {:else}
+          Found by this app's solver. A better one may exist.
         {/if}
       </p>
     {:else if activeRun?.finished}

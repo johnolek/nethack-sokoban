@@ -40,7 +40,12 @@ function wikiPushes(levelId: string): SolverPush[] {
   return pushes;
 }
 
+const outputDirectory = new URL("../src/game/solved/", import.meta.url);
+mkdirSync(outputDirectory, { recursive: true });
+const outputFile = new URL(`${levelId}-${objective}.json`, outputDirectory);
+
 const result = solve(level, {
+  onImprovement: (partial) => writeFileSync(outputFile, JSON.stringify(partial) + "\n"),
   seeds: [wikiPushes(levelId)],
   onSeed: (accepted, cost) => console.log(`${levelId} ${objective}: wiki seed ${accepted ? `accepted at ${cost}` : "rejected"}`),
   objective,
@@ -55,9 +60,7 @@ const result = solve(level, {
   onSolution: (cost, distinctFound) => console.log(`${levelId} ${objective}: found ${cost} (${distinctFound} distinct)`),
 });
 
-const outputDirectory = new URL("../src/game/solved/", import.meta.url);
-mkdirSync(outputDirectory, { recursive: true });
-writeFileSync(new URL(`${levelId}-${objective}.json`, outputDirectory), JSON.stringify(result) + "\n");
+writeFileSync(outputFile, JSON.stringify(result) + "\n");
 const counts = result.solutions.map((solution) => `${solution.pushCount} pushes / ${solution.moveCount} moves`);
 console.log(
   `${levelId} ${objective}: ${counts.join("; ") || "none"}, lower bound ${result.lowerBound}, ` +

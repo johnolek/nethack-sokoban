@@ -60,6 +60,8 @@ export interface SolveOptions {
   /** Known solutions to start from, such as the wiki's. The search then keeps only better ones. */
   seeds?: SolverPush[][];
   onSeed?: (accepted: boolean, cost: number) => void;
+  /** Called with the solutions so far whenever a better one turns up, so they can be saved while the search runs */
+  onImprovement?: (partial: SolverResult) => void;
 }
 
 const NONE = 0;
@@ -710,6 +712,7 @@ export function solve(level: SolverLevel, options: SolveOptions): SolverResult {
     if (previous && previous.cost <= cost) return;
     kept.set(signature, { pushes, pushCount: pushes.length, moveCount: movesFor(pushes), pluggedBoulders: plugged, cost });
     options.onSolution?.(cost, kept.size);
+    options.onImprovement?.(result(true, 0));
   }
 
   /** Follows each boulder by identity to see which ones end up in a pit or hole */
