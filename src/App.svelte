@@ -154,14 +154,14 @@
         aria-pressed={flip.horizontal}
         onclick={() => showRoute(level, { ...flip, horizontal: !flip.horizontal })}
       >
-        <IconFlipVertical size={18} /> Flip H
+        <IconFlipHorizontal size={18} /> Flip H
       </button>
       <button
         type="button"
         aria-pressed={flip.vertical}
         onclick={() => showRoute(level, { ...flip, vertical: !flip.vertical })}
       >
-        <IconFlipHorizontal size={18} /> Flip V
+        <IconFlipVertical size={18} /> Flip V
       </button>
     </div>
     <div class="group" role="group" aria-label="Drawing">
