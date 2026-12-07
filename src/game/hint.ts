@@ -1,5 +1,5 @@
 import type { SolverLevel } from "../solver/solver";
-import { DIRECTION_STEPS, initialState, step, travelPath, type Direction, type GameState } from "./engine";
+import { DIRECTION_STEPS, initialState, step, travelPath, type Direction, type GameState } from "./engine.ts";
 import type { Level } from "./level";
 import type { SolutionStep } from "./solution";
 

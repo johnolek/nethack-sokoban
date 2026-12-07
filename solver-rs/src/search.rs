@@ -41,13 +41,8 @@ pub struct Phase {
 }
 
 impl Phase {
-    /// True when the phase, run to the end, leaves no better solution unfound
-    fn is_exhaustive(&self) -> bool {
-        self.weight == 1.0 && self.vicinity.is_none()
-    }
-
     fn proves_lower_bound(&self, objective: Objective) -> bool {
-        self.is_exhaustive() && objective == Objective::Pushes
+        self.weight == 1.0 && self.vicinity.is_none() && objective == Objective::Pushes
     }
 }
 
@@ -66,7 +61,7 @@ pub struct Solution {
 pub struct Outcome {
     /// The best solution first, then runners-up that each plug a different set of boulders
     pub solutions: Vec<Solution>,
-    /// The search stopped early. Better solutions may exist.
+    /// The last phase ran out of time or memory before it finished
     pub timed_out: bool,
     /// No solution costs less than this. Always 0 for moves, whose search bound is not proven safe.
     pub lower_bound: u32,
@@ -166,9 +161,7 @@ impl<'a> Search<'a> {
             let phases_left = (phases.len() - index) as u32;
             let time_left = self.options.time_limit.saturating_sub(started.elapsed());
             let end = self.run_phase(phase, Instant::now() + time_left / phases_left, events);
-            if phase.is_exhaustive() {
-                timed_out = !end.exhausted;
-            }
+            timed_out = !end.exhausted;
             if phase.proves_lower_bound(self.options.objective) {
                 self.lower_bound = self.lower_bound.max(end.lowest_bound);
             }

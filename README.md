@@ -25,6 +25,29 @@ npm run build
 node scripts/extract-levels.ts path/to/NetHack
 ```
 
+## Solver
+
+`solver-rs/` is a Rust solver. It wrote the solutions in `src/game/solved/`, which the app shows
+next to the wiki's. It needs a Rust toolchain, and `npm test` builds it.
+
+```sh
+# One level: seconds, megabytes of memory, search phases
+node scripts/solve.ts 3a pushes 600 8000 5,3,2,1.5,1
+# Shorten the best saved solution from its end: seconds per ending, megabytes
+node scripts/solve-endings.ts 4a pushes 120 8000
+# Both of the above for every level and objective, two jobs at a time
+node scripts/solve-all.ts 600 6000 2
+```
+
+A phase is a search weight. Weights above 1 look for shorter solutions. Weight 1 raises the proven
+lower bound, and a solution is proven optimal once the bound reaches its push count. Each run
+starts from the saved solutions and bound, so results only improve.
+
+`solve-endings.ts` takes the position 30 pushes before the end of the best saved solution and finds
+the cheapest way to finish from there, then does the same from 60 pushes before the end, and so on.
+When a search runs out of time, it goes on with a narrower one that keeps boulders on squares the
+solution already uses.
+
 ## Deploying
 
 `.github/workflows/deploy.yml` builds and publishes to GitHub Pages on every push to `main`.

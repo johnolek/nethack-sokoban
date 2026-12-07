@@ -1,4 +1,5 @@
-// Runs scripts/solve.ts on every level, a few jobs at a time, then prints the saved results.
+// Runs scripts/solve.ts and then scripts/solve-endings.ts on every level, a few jobs at a time,
+// then prints the saved results.
 // Run: node scripts/solve-all.ts [seconds per job] [memory megabytes per job] [jobs at once] [phases] [objectives]
 // phases is as scripts/solve.ts takes it. objectives is pushes, moves or pushes,moves
 import { spawn } from "node:child_process";
@@ -12,15 +13,23 @@ const [seconds = "600", memory = "6000", jobsAtOnce = "2", phases = "5,3,2,1.5,1
 const objectives = objectivesArgument.split(",") as Objective[];
 const levels = JSON.parse(readFileSync(new URL("../src/game/levels.json", import.meta.url), "utf8")) as SolverLevel[];
 const solveScript = fileURLToPath(new URL("./solve.ts", import.meta.url));
+const endingsScript = fileURLToPath(new URL("./solve-endings.ts", import.meta.url));
+// Each ending gets a fifth of a job's time. Endings stop growing at the first one that runs out.
+const secondsPerEnding = String(Math.ceil(Number(seconds) / 5));
 const threadsPerJob = String(Math.max(1, Math.floor(availableParallelism() / Number(jobsAtOnce))));
 
 const jobs = levels.flatMap((level) => objectives.map((objective) => ({ levelId: level.id, objective })));
 
+async function run(script: string, scriptArguments: string[]): Promise<void> {
+  const child = spawn("node", [script, ...scriptArguments], { stdio: "inherit" });
+  const exitCode = await new Promise<number | null>((resolve) => child.on("close", resolve));
+  if (exitCode !== 0) console.error(`${scriptArguments.join(" ")}: stopped with exit code ${exitCode}`);
+}
+
 async function runJobs(): Promise<void> {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
-    const solver = spawn("node", [solveScript, job.levelId, job.objective, seconds, memory, phases, threadsPerJob], { stdio: "inherit" });
-    const exitCode = await new Promise<number | null>((resolve) => solver.on("close", resolve));
-    if (exitCode !== 0) console.error(`${job.levelId} ${job.objective}: stopped with exit code ${exitCode}`);
+    await run(solveScript, [job.levelId, job.objective, seconds, memory, phases, threadsPerJob]);
+    await run(endingsScript, [job.levelId, job.objective, secondsPerEnding, memory, "30", "30", threadsPerJob]);
   }
 }
 
