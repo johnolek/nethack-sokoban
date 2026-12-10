@@ -59,7 +59,7 @@
 
 <svelte:window onclick={closeOnOutsideClick} onkeydown={closeOnEscape} />
 
-<div class="role-picker" bind:this={picker}>
+<div class="role-picker" bind:this={picker} style:--panel-top="{panelTopPx}px">
   <button
     type="button"
     class="current"
@@ -72,7 +72,7 @@
     {ROLE_NAMES[role]}
   </button>
   {#if open}
-    <div class="panel" style:top="{panelTopPx}px" transition:fade={{ duration: fadeMs }}>
+    <div class="panel" transition:fade={{ duration: fadeMs }}>
       <div class="sexes" role="group" aria-label="Sex">
         <button type="button" aria-pressed={sex === "male"} onclick={() => onsex("male")}>Male</button>
         <button type="button" aria-pressed={sex === "female"} onclick={() => onsex("female")}>Female</button>
@@ -114,9 +114,13 @@
   .panel {
     position: fixed;
     z-index: 10;
+    top: var(--panel-top);
     left: 50%;
     transform: translateX(-50%);
     width: min(22rem, calc(100vw - 1.5rem));
+    /* A panel taller than the room under its button scrolls */
+    max-height: calc(100dvh - var(--panel-top) - 0.75rem);
+    overflow-y: auto;
     padding: 0.5rem;
     border: 1px solid var(--line);
     border-radius: 0.6rem;
@@ -157,5 +161,17 @@
   .role :global(.tile) {
     background-color: #000;
     border-radius: 0.3rem;
+  }
+
+  /* A phone on its side is shorter than three columns of roles */
+  @media (orientation: landscape) and (max-height: 540px) {
+    .panel {
+      --panel-top: 0.75rem;
+      width: min(36rem, calc(100vw - 1.5rem));
+    }
+
+    .roles {
+      grid-template-columns: repeat(5, 1fr);
+    }
   }
 </style>
