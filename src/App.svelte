@@ -4,6 +4,7 @@
     IconBulb,
     IconFlipHorizontal,
     IconFlipVertical,
+    IconMenu2,
     IconPlayerPause,
     IconPlayerPlay,
     IconPlayerTrackNext,
@@ -15,6 +16,7 @@
   } from "@tabler/icons-svelte-runes";
   import { untrack } from "svelte";
   import { Tween } from "svelte/motion";
+  import { MediaQuery } from "svelte/reactivity";
   import { fade } from "svelte/transition";
   import Board from "./components/Board.svelte";
   import DirectionPad from "./components/DirectionPad.svelte";
@@ -151,6 +153,9 @@
   let role: Role = $state(loadRole());
   let sex: Sex = $state(loadSex());
   let confirming = $state(false);
+  // The same screens the phone layouts in the styles apply to
+  const phone = new MediaQuery("(orientation: portrait) and (max-width: 540px), (orientation: landscape) and (max-height: 540px)");
+  let menuOpen = $state(false);
 
   let message = $derived(messageFor(attempt.lastEvent));
   let hopeless = $derived(isHopeless(level, attempt.current));
@@ -354,6 +359,15 @@
     saveZoom(zoom);
   }
 
+  function showAsModal(dialog: HTMLDialogElement): void {
+    dialog.showModal();
+  }
+
+  /** A tap on the dimmed page around the menu lands on the dialog element itself */
+  function closeOnBackdropTap(event: MouseEvent): void {
+    if (event.target === event.currentTarget) menuOpen = false;
+  }
+
   function chooseRole(choice: Role): void {
     role = choice;
     saveRole(choice);
@@ -494,70 +508,32 @@
 
 <svelte:window onkeydown={handleKeydown} onhashchange={showHash} />
 
-<main class="app">
-  <header class="top">
-    <h1>NetHack Sokoban</h1>
-    <a href={RUN_HASH} class="run-link" class:current={inRun} aria-current={inRun ? "page" : undefined}>Full run</a>
-    <nav class="levels" aria-label="Levels">
-      {#each LEVELS as choice (choice.id)}
-        {@const current = !inRun && choice === practiceLevel}
-        <a
-          href={routeHash({ level: choice, flip: route.flip })}
-          class:current
-          aria-current={current ? "page" : undefined}>{choice.id}</a
-        >
-      {/each}
-    </nav>
-  </header>
-
-  <div class="toolbar">
-    {#if !activeRun}
-      <div class="group" role="group" aria-label="Orientation">
-        <button
-          type="button"
-          aria-pressed={flip.horizontal}
-          onclick={() => showRoute(level, { ...flip, horizontal: !flip.horizontal })}
-        >
-          <IconFlipHorizontal size={18} /> Flip H
-        </button>
-        <button
-          type="button"
-          aria-pressed={flip.vertical}
-          onclick={() => showRoute(level, { ...flip, vertical: !flip.vertical })}
-        >
-          <IconFlipVertical size={18} /> Flip V
-        </button>
-      </div>
-    {/if}
-    {#if !activeRun}
-      <button type="button" aria-pressed={showingSolution} onclick={() => (showingSolution = !showingSolution)}>
-        <IconRoute size={18} /> Solution
-      </button>
-    {/if}
-    <div class="group" role="group" aria-label="Drawing">
-      <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
-      <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
-    </div>
-    <button type="button" aria-pressed={showLastPush} onclick={toggleLastPush}>Last push</button>
-    <button
-      type="button"
-      class="swipe-trail-toggle"
-      aria-label="Swipe trail"
-      aria-pressed={showSwipeTrail}
-      onclick={toggleSwipeTrail}
-    >
-      Trail
-    </button>
-    {#if canZoom}
-      <button type="button" aria-pressed={zoom} onclick={toggleZoom}>
-        <IconZoomIn size={18} /> Zoom
-      </button>
-    {/if}
-    {#if drawing === "tiles"}
-      <RolePicker {role} {sex} onrole={chooseRole} onsex={chooseSex} {fadeMs} />
-    {/if}
+{#snippet options()}
+  <div class="group" role="group" aria-label="Drawing">
+    <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
+    <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
   </div>
+  <button type="button" aria-pressed={showLastPush} onclick={toggleLastPush}>Last push</button>
+  <button
+    type="button"
+    class="swipe-trail-toggle"
+    aria-label="Swipe trail"
+    aria-pressed={showSwipeTrail}
+    onclick={toggleSwipeTrail}
+  >
+    Trail
+  </button>
+  {#if canZoom}
+    <button type="button" aria-pressed={zoom} onclick={toggleZoom}>
+      <IconZoomIn size={18} /> Zoom
+    </button>
+  {/if}
+  {#if drawing === "tiles"}
+    <RolePicker {role} {sex} onrole={chooseRole} onsex={chooseSex} {fadeMs} />
+  {/if}
+{/snippet}
 
+{#snippet scores()}
   <dl class="counts">
     {#if activeRun}
       <div><dt>Floor</dt><dd>{activeRun.floorIndex + 1} of {FLOOR_COUNT}</dd></div>
@@ -583,6 +559,87 @@
       Your best: {countText(best.fewestMoves, "move", "moves")}, {countText(best.fewestPushes, "push", "pushes")}.
       Solved {countText(best.solves, "time", "times")}, {best.cleanSolves} without undo or hint.
     </p>
+  {/if}
+{/snippet}
+
+{#snippet credits()}
+  <p>
+    Levels from NetHack 5.0. Painted tiles by Kevin Tam. Both under the
+    <a href="license.txt">NetHack General Public License</a>.
+  </p>
+{/snippet}
+
+<main class="app">
+  <header class="top">
+    <h1>NetHack Sokoban</h1>
+    <a href={RUN_HASH} class="run-link" class:current={inRun} aria-current={inRun ? "page" : undefined}>Full run</a>
+    <nav class="levels" aria-label="Levels">
+      {#each LEVELS as choice (choice.id)}
+        {@const current = !inRun && choice === practiceLevel}
+        <a
+          href={routeHash({ level: choice, flip: route.flip })}
+          class:current
+          aria-current={current ? "page" : undefined}>{choice.id}</a
+        >
+      {/each}
+    </nav>
+  </header>
+
+  <div class="toolbar">
+    {#if !activeRun}
+      <div class="group" role="group" aria-label="Orientation">
+        <button
+          type="button"
+          aria-label="Flip H"
+          aria-pressed={flip.horizontal}
+          onclick={() => showRoute(level, { ...flip, horizontal: !flip.horizontal })}
+        >
+          <IconFlipHorizontal size={18} />
+          {phone.current ? "H" : "Flip H"}
+        </button>
+        <button
+          type="button"
+          aria-label="Flip V"
+          aria-pressed={flip.vertical}
+          onclick={() => showRoute(level, { ...flip, vertical: !flip.vertical })}
+        >
+          <IconFlipVertical size={18} />
+          {phone.current ? "V" : "Flip V"}
+        </button>
+      </div>
+      <button type="button" aria-pressed={showingSolution} onclick={() => (showingSolution = !showingSolution)}>
+        <IconRoute size={18} /> Solution
+      </button>
+    {/if}
+    {#if phone.current}
+      <button type="button" class="menu-button" aria-haspopup="dialog" onclick={() => (menuOpen = true)}>
+        <IconMenu2 size={18} /> Menu
+      </button>
+    {:else}
+      {@render options()}
+    {/if}
+  </div>
+
+  {#if phone.current && menuOpen}
+    <!-- The dialog closes itself on Escape. The tap handler only catches the dimmed page around it. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <dialog
+      class="menu"
+      aria-label="Menu"
+      {@attach showAsModal}
+      in:fade={{ duration: fadeMs }}
+      onclose={() => (menuOpen = false)}
+      onclick={closeOnBackdropTap}
+    >
+      <div class="menu-content">
+        <div class="toolbar">{@render options()}</div>
+        {@render scores()}
+        <div class="credits">{@render credits()}</div>
+        <button type="button" class="action" onclick={() => (menuOpen = false)}>Close</button>
+      </div>
+    </dialog>
+  {:else if !phone.current}
+    {@render scores()}
   {/if}
 
   <div class="message" class:summary-shown={activeRun?.finished} aria-live="polite">
@@ -793,10 +850,7 @@
         Move with the arrow keys, hjklyubn or the numpad. Tap a square to walk there. Undo with Backspace or z.
       {/if}
     </p>
-    <p>
-      Levels from NetHack 5.0. Painted tiles by Kevin Tam. Both under the
-      <a href="license.txt">NetHack General Public License</a>.
-    </p>
+    {@render credits()}
   </footer>
 </main>
 
@@ -1016,17 +1070,46 @@
     min-width: 0;
   }
 
-  footer {
+  footer,
+  .credits {
     font-size: 0.78rem;
     color: var(--muted);
   }
 
-  footer p {
+  footer p,
+  .credits :global(p) {
     margin: 0.15rem 0;
   }
 
-  footer a {
+  footer a,
+  .credits :global(a) {
     color: inherit;
+  }
+
+  .menu-button {
+    margin-left: auto;
+  }
+
+  .menu {
+    width: min(24rem, calc(100vw - 1.5rem));
+    max-height: calc(100dvh - 1.5rem);
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 0.6rem;
+    background: var(--page);
+    color: var(--text);
+  }
+
+  .menu::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+
+  .menu-content {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 0.75rem;
+    padding: 0.75rem;
   }
 
   .touch-help {
@@ -1071,7 +1154,6 @@
 
     footer,
     h1,
-    .best,
     .pad {
       display: none;
     }
@@ -1084,7 +1166,7 @@
       gap: 0.4rem;
     }
 
-    .app > :not(.play) {
+    .app > :not(.play, .menu) {
       margin-inline: 0.75rem;
     }
 
@@ -1098,23 +1180,8 @@
       padding-inline: 0.3rem;
     }
 
-    /* Tighter buttons without icons fit the options in two rows */
-    .toolbar {
-      gap: 0.3rem;
-    }
-
-    .toolbar button {
-      padding-inline: 0.45rem;
-    }
-
-    .toolbar > button :global(svg),
-    .toolbar > .group :global(svg) {
-      display: none;
-    }
-
     footer,
     h1,
-    .best,
     .pad {
       display: none;
     }
