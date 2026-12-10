@@ -1077,6 +1077,49 @@
     }
   }
 
+  /* A phone held upright gives the board the screen's full width */
+  @media (orientation: portrait) and (max-width: 540px) {
+    .app {
+      padding-inline: 0;
+      gap: 0.4rem;
+    }
+
+    .app > :not(.play) {
+      margin-inline: 0.75rem;
+    }
+
+    /* Narrower links keep Full run and the eight levels on one row */
+    .top {
+      gap: 0.4rem;
+    }
+
+    .levels a,
+    .run-link {
+      padding-inline: 0.3rem;
+    }
+
+    /* Tighter buttons without icons fit the options in two rows */
+    .toolbar {
+      gap: 0.3rem;
+    }
+
+    .toolbar button {
+      padding-inline: 0.45rem;
+    }
+
+    .toolbar > button :global(svg),
+    .toolbar > .group :global(svg) {
+      display: none;
+    }
+
+    footer,
+    h1,
+    .best,
+    .pad {
+      display: none;
+    }
+  }
+
   /* Touch screens get the pad, the swipe help and the swipe trail's switch. Keyboards get the key help. */
   @media (pointer: fine) {
     .pad,
