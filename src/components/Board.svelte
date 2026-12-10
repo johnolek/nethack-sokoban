@@ -36,9 +36,11 @@
     showLastPush?: boolean;
     /** Draws a line along a swiping finger's path */
     showSwipeTrail?: boolean;
+    /** An unflipped square to outline: where a pending swipe would step */
+    swipeTarget?: number | null;
   }
 
-  let { level, gameState, flip, drawing, role, sex, ontap, onswipe, pendingSwipe = $bindable(null), zoom, canZoom = $bindable(false), highlight = null, letters = null, showLastPush = false, showSwipeTrail = false }: Props = $props();
+  let { level, gameState, flip, drawing, role, sex, ontap, onswipe, pendingSwipe = $bindable(null), zoom, canZoom = $bindable(false), highlight = null, letters = null, showLastPush = false, showSwipeTrail = false, swipeTarget = null }: Props = $props();
 
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -233,6 +235,7 @@
         <span
           class="square {letter ? 'lettered' : ascii.color}"
           class:highlighted={square.y * columns + square.x === highlight}
+          class:swipe-target={square.y * columns + square.x === swipeTarget}
           class:last-push={showLastPush && isLastPush(square)}
           data-x={square.x}
           data-y={square.y}>{letter ?? ascii.symbol}</span
@@ -241,6 +244,7 @@
         <span
           class="square"
           class:highlighted={square.y * columns + square.x === highlight}
+          class:swipe-target={square.y * columns + square.x === swipeTarget}
           class:last-push={showLastPush && isLastPush(square)}
           data-x={square.x}
           data-y={square.y}
@@ -354,6 +358,12 @@
 
   .highlighted {
     outline: 2px solid var(--push);
+    outline-offset: -2px;
+  }
+
+  /* White stands apart from the hint's orange when both mark one square */
+  .swipe-target {
+    outline: 2px solid #fff;
     outline-offset: -2px;
   }
 

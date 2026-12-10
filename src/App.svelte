@@ -21,8 +21,16 @@
   import RolePicker from "./components/RolePicker.svelte";
   import { Attempt, type AttemptEvent } from "./game/attempt.svelte";
   import { FLOOR_COUNT } from "./game/deal";
-  import { boulderCount, DIRECTIONS, hasBoulder, step, type Direction, type GameState } from "./game/engine";
-  import { cellIndex, countOpenTraps, LEVELS, type Level } from "./game/level";
+  import {
+    boulderCount,
+    DIRECTION_STEPS,
+    DIRECTIONS,
+    hasBoulder,
+    step,
+    type Direction,
+    type GameState,
+  } from "./game/engine";
+  import { cellIndex, cellX, cellY, countOpenTraps, insideLevel, LEVELS, type Level } from "./game/level";
   import { levelDirection, parseRoute, routeHash, type Flip } from "./game/orientation";
   import { PLAYBACK_SPEEDS, SolutionPlayback } from "./game/playback.svelte";
   import { Run } from "./game/run.svelte";
@@ -128,6 +136,7 @@
   let showSwipeTrail = $state(loadSwipeTrail());
   let pendingSwipe: Swipe | null = $state(null);
   let pendingDirection = $derived(pendingSwipe === "circle" ? null : pendingSwipe);
+  let swipeTarget = $derived(pendingDirection && !playback ? squareToward(pendingDirection) : null);
 
   let drawing: Drawing = $state(loadDrawing());
   let zoom = $state(loadZoom());
@@ -309,6 +318,15 @@
     if (playback) return;
     if (swipe === "circle") undo();
     else moveOnScreen(swipe);
+  }
+
+  /** The unflipped square one step from the hero in a screen direction, or null past the level's edge */
+  function squareToward(direction: Direction): number | null {
+    const move = DIRECTION_STEPS[levelDirection(flip, direction)];
+    const hero = attempt.current.player;
+    const x = cellX(level, hero) + move.dx;
+    const y = cellY(level, hero) + move.dy;
+    return insideLevel(level, x, y) ? cellIndex(level, x, y) : null;
   }
 
   /** A full run has no undo */
@@ -682,6 +700,7 @@
       letters={playback && showLetters ? playback.shownLetters : null}
       {showLastPush}
       {showSwipeTrail}
+      {swipeTarget}
     />
   </div>
 
