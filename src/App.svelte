@@ -34,6 +34,7 @@
   import { hintLevel, knownHint, knownPushes, lastKnownState, type KnownPush } from "./game/hint";
   import type { HintRequest } from "./game/hint.worker";
   import type { SolverPush } from "./solver/solver";
+  import type { Swipe } from "./game/swipe";
   import {
     loadAttempt,
     loadDrawing,
@@ -43,6 +44,7 @@
     loadZoom,
     loadLetters,
     loadLastPush,
+    loadSwipeTrail,
     saveAttempt,
     saveDrawing,
     saveRole,
@@ -51,6 +53,7 @@
     saveZoom,
     saveLetters,
     saveLastPush,
+    saveSwipeTrail,
     type Drawing,
     type Role,
     type Sex,
@@ -122,6 +125,9 @@
   );
   let showLetters = $state(loadLetters());
   let showLastPush = $state(loadLastPush());
+  let showSwipeTrail = $state(loadSwipeTrail());
+  let pendingSwipe: Swipe | null = $state(null);
+  let pendingDirection = $derived(pendingSwipe === "circle" ? null : pendingSwipe);
 
   let drawing: Drawing = $state(loadDrawing());
   let zoom = $state(loadZoom());
@@ -298,9 +304,26 @@
     });
   }
 
+  /** A swipe takes one step and pushes a boulder in the way */
+  function swipeBoard(swipe: Swipe): void {
+    if (playback) return;
+    if (swipe === "circle") undo();
+    else moveOnScreen(swipe);
+  }
+
+  /** A full run has no undo */
+  function undo(): void {
+    if (!activeRun) attempt.undo();
+  }
+
   function toggleLastPush(): void {
     showLastPush = !showLastPush;
     saveLastPush(showLastPush);
+  }
+
+  function toggleSwipeTrail(): void {
+    showSwipeTrail = !showSwipeTrail;
+    saveSwipeTrail(showSwipeTrail);
   }
 
   function toggleLetters(): void {
@@ -440,7 +463,7 @@
     const undoChord = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z";
     if (undoChord || (!event.ctrlKey && !event.metaKey && (event.key === "Backspace" || event.key === "z"))) {
       event.preventDefault();
-      if (!activeRun) attempt.undo();
+      undo();
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -498,6 +521,15 @@
       <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
     </div>
     <button type="button" aria-pressed={showLastPush} onclick={toggleLastPush}>Last push</button>
+    <button
+      type="button"
+      class="swipe-trail-toggle"
+      aria-label="Swipe trail"
+      aria-pressed={showSwipeTrail}
+      onclick={toggleSwipeTrail}
+    >
+      Trail
+    </button>
     {#if canZoom}
       <button type="button" aria-pressed={zoom} onclick={toggleZoom}>
         <IconZoomIn size={18} /> Zoom
@@ -628,6 +660,8 @@
       {#key attempt.lastEvent}
         <p in:fade={{ duration: fadeMs }}>{message}</p>
       {/key}
+    {:else if attempt.current.moves === 0}
+      <p class="touch-help" in:fade={{ duration: fadeMs }}>Tap a square to walk there. Swipe to push a boulder.</p>
     {/if}
   </div>
 
@@ -640,11 +674,14 @@
       {role}
       {sex}
       ontap={tapSquare}
+      onswipe={swipeBoard}
+      bind:pendingSwipe
       {zoom}
       bind:canZoom
       highlight={playback ? null : (shownHint?.boulder ?? null)}
       letters={playback && showLetters ? playback.shownLetters : null}
       {showLastPush}
+      {showSwipeTrail}
     />
   </div>
 
@@ -682,7 +719,7 @@
         {#if choice}
           <button type="button" class="action" onclick={() => playFromHere(playback, choice)}>Play from here</button>
         {/if}
-        <div class="group" role="group" aria-label="Playback speed">
+        <div class="group speeds" role="group" aria-label="Playback speed">
           {#each PLAYBACK_SPEEDS as speed (speed)}
             <button
               type="button"
@@ -711,7 +748,7 @@
         <button type="button" class="action" disabled={searchingHint || attempt.solved} onclick={askHint}>
           <IconBulb size={20} /> Hint
         </button>
-        <button type="button" class="action" disabled={!attempt.canUndo} onclick={() => attempt.undo()}>
+        <button type="button" class="action" disabled={!attempt.canUndo} onclick={undo}>
           <IconArrowBackUp size={20} /> Undo
         </button>
         <button type="button" class="action" class:confirming onclick={() => confirmThen(() => attempt.restart())}>
@@ -722,7 +759,7 @@
     </div>
     {#if !playback}
       <div class="pad">
-        <DirectionPad onmove={moveOnScreen} {pushDirections} />
+        <DirectionPad onmove={moveOnScreen} {pushDirections} {pendingDirection} />
       </div>
     {/if}
   </div>
@@ -956,6 +993,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
+    /* Lets the solution picker shrink to the column's width */
+    min-width: 0;
   }
 
   footer {
@@ -971,16 +1010,19 @@
     color: inherit;
   }
 
+  .touch-help {
+    color: var(--muted);
+  }
+
   /* A phone on its side puts the board left of everything else */
   @media (orientation: landscape) and (max-height: 540px) {
     .app {
       display: grid;
       grid-template-columns: 1fr 18.5rem;
-      grid-template-rows: repeat(6, auto) 1fr;
-      align-content: start;
+      /* The toolbar's row takes the height the other rows leave */
+      grid-template-rows: auto minmax(0, 1fr) auto auto auto;
       gap: 0.4rem 0.75rem;
       max-width: none;
-      --pad-button-size: 2.6rem;
     }
 
     .app > :not(.play) {
@@ -992,19 +1034,35 @@
       grid-row: 1 / -1;
     }
 
-    footer,
-    h1 {
-      display: none;
+    .toolbar {
+      align-content: start;
+      overflow-y: auto;
     }
 
-    .actions {
-      flex-direction: column;
+    /* The speeds shrink to share a row with Play from here */
+    .speeds,
+    .action.speed {
+      flex: 1;
+    }
+
+    .action.speed {
+      justify-content: center;
+      padding-inline: 0;
+    }
+
+    footer,
+    h1,
+    .best,
+    .pad {
+      display: none;
     }
   }
 
-  /* Touch screens get the pad, keyboards get the key help */
+  /* Touch screens get the pad, the swipe help and the swipe trail's switch. Keyboards get the key help. */
   @media (pointer: fine) {
-    .pad {
+    .pad,
+    .touch-help,
+    .toolbar .swipe-trail-toggle {
       display: none;
     }
   }

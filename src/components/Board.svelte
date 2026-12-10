@@ -1,11 +1,13 @@
 <script lang="ts">
   import { Tween } from "svelte/motion";
+  import { fade } from "svelte/transition";
   import tilesUrl from "../assets/painted-tiles.png";
   import type { GameState } from "../game/engine";
   import { groundGlyph, objectGlyph, type Glyph } from "../game/glyph";
   import { levelHeight, levelWidth, type Level } from "../game/level";
   import { flipX, flipY, type Flip } from "../game/orientation";
   import type { Drawing, Role, Sex } from "../game/storage";
+  import { swipeAlong, type Point, type Swipe } from "../game/swipe";
   import { glyphTile, TILE_COUNT, tilePosition } from "../game/tiles";
 
   interface Props {
@@ -18,6 +20,10 @@
     sex: Sex;
     /** Unflipped coordinates of the square tapped */
     ontap: (x: number, y: number) => void;
+    /** What a lifted finger asked for. A direction is as seen on screen. */
+    onswipe: (swipe: Swipe) => void;
+    /** Set by the board: what lifting the finger now would ask for */
+    pendingSwipe?: Swipe | null;
     /** Draws squares large enough to tap and follows the hero when the level does not fit */
     zoom: boolean;
     /** Set by the board: the level only fits with squares too small to tap */
@@ -28,9 +34,11 @@
     letters?: Map<number, string> | null;
     /** Tints the squares the last pushed boulder moved from and to */
     showLastPush?: boolean;
+    /** Draws a line along a swiping finger's path */
+    showSwipeTrail?: boolean;
   }
 
-  let { level, gameState, flip, drawing, role, sex, ontap, zoom, canZoom = $bindable(false), highlight = null, letters = null, showLastPush = false }: Props = $props();
+  let { level, gameState, flip, drawing, role, sex, ontap, onswipe, pendingSwipe = $bindable(null), zoom, canZoom = $bindable(false), highlight = null, letters = null, showLastPush = false, showSwipeTrail = false }: Props = $props();
 
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -57,6 +65,7 @@
   const MIN_TILE_PX = 24;
   const MIN_ASCII_CELL_WIDTH_PX = 15;
   const CAMERA_MS = 150;
+  const TRAIL_FADE_MS = 300;
   const MAX_ASCII_CELL_WIDTH_PX = 26;
 
   interface Square {
@@ -151,9 +160,58 @@
     const square = (event.target as HTMLElement).closest<HTMLElement>("[data-x]");
     if (square) ontap(Number(square.dataset.x), Number(square.dataset.y));
   }
+
+  let boardArea: HTMLDivElement;
+  let swiping = false;
+  /** The finger's path, measured from the board area's corner. The fading trail still draws it after the lift. */
+  let swipePath: Point[] = $state.raw([]);
+  let trailShown = $state(false);
+  let trailPoints = $derived(swipePath.map((point) => `${point.x},${point.y}`).join(" "));
+
+  function startSwipe(event: PointerEvent): void {
+    // A mouse drag stays a click
+    // A second finger makes it a pinch
+    swiping = event.pointerType !== "mouse" && event.isPrimary;
+    pendingSwipe = null;
+    trailShown = swiping && showSwipeTrail;
+    if (swiping) swipePath = [areaPoint(event)];
+  }
+
+  function trackSwipe(event: PointerEvent): void {
+    if (!swiping || !event.isPrimary) return;
+    swipePath = [...swipePath, areaPoint(event)];
+    pendingSwipe = swipeAlong(swipePath);
+  }
+
+  function finishSwipe(): void {
+    const swipe = pendingSwipe;
+    cancelSwipe();
+    if (swipe) onswipe(swipe);
+  }
+
+  function cancelSwipe(): void {
+    swiping = false;
+    pendingSwipe = null;
+    trailShown = false;
+  }
+
+  function areaPoint(event: PointerEvent): Point {
+    const area = boardArea.getBoundingClientRect();
+    return { x: event.clientX - area.left, y: event.clientY - area.top };
+  }
 </script>
 
-<div class="board-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="board-area"
+  bind:this={boardArea}
+  bind:clientWidth={areaWidth}
+  bind:clientHeight={areaHeight}
+  onpointerdown={startSwipe}
+  onpointermove={trackSwipe}
+  onpointerup={finishSwipe}
+  onpointercancel={cancelSwipe}
+>
   <!-- The window handles keys. Clicks here are only a pointer shortcut. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
@@ -195,6 +253,12 @@
       {/if}
     {/each}
   </div>
+  {#if trailShown}
+    <svg class="trail" aria-hidden="true" out:fade={{ duration: reducedMotion ? 0 : TRAIL_FADE_MS }}>
+      <polyline class="trail-edge" points={trailPoints} />
+      <polyline points={trailPoints} />
+    </svg>
+  {/if}
 </div>
 
 <style>
@@ -203,6 +267,8 @@
     min-height: 0;
     position: relative;
     overflow: hidden;
+    /* The browser would take a swipe for a scroll and stop reporting the finger */
+    touch-action: none;
   }
 
   .board {
@@ -213,10 +279,31 @@
     grid-template-columns: repeat(var(--columns), var(--cell-width));
     grid-template-rows: repeat(var(--rows), calc(var(--cell-width) / var(--cell-aspect)));
     background: #000;
-    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
     cursor: pointer;
+  }
+
+  .trail {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .trail polyline {
+    fill: none;
+    stroke: #f4d35e;
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* A dark edge keeps the line visible over the light page around the board */
+  .trail .trail-edge {
+    stroke: rgb(0 0 0 / 0.6);
+    stroke-width: 8;
   }
 
   .square {

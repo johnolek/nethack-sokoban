@@ -41,6 +41,7 @@ const ROLE_KEY = "sokoban.role";
 const ZOOM_KEY = "sokoban.zoom";
 const LETTERS_KEY = "sokoban.letters";
 const LAST_PUSH_KEY = "sokoban.lastPush";
+const SWIPE_TRAIL_KEY = "sokoban.swipeTrail";
 const SEX_KEY = "sokoban.sex";
 
 function attemptKey(levelId: string): string {
@@ -113,6 +114,15 @@ export function loadLastPush(): boolean {
 
 export function saveLastPush(lastPush: boolean): void {
   localStorage.setItem(LAST_PUSH_KEY, lastPush ? "on" : "off");
+}
+
+/** On unless turned off, so a first swipe shows it was seen */
+export function loadSwipeTrail(): boolean {
+  return localStorage.getItem(SWIPE_TRAIL_KEY) !== "off";
+}
+
+export function saveSwipeTrail(swipeTrail: boolean): void {
+  localStorage.setItem(SWIPE_TRAIL_KEY, swipeTrail ? "on" : "off");
 }
 
 export function loadRole(): Role {
