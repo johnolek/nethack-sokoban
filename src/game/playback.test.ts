@@ -17,7 +17,7 @@ describe("SolutionPlayback", () => {
     expect(playback.shownState).toBe(playback.states[1]);
   });
 
-  it("names the next push's boulder and where that boulder stops after its pushes in a row", () => {
+  it("traces the next push's boulder through the pushes in a row that move it", () => {
     const level = sketch("|@0...|", "|.....|", "|..0..|");
     const steps: SolutionStep[] = [
       { walk: [], push: "l" },
@@ -25,16 +25,24 @@ describe("SolutionPlayback", () => {
       { walk: ["h", "j", "j"], push: "l" },
     ];
     const playback = new SolutionPlayback(level, steps, new Map());
-    expect(playback.nextBoulder).toBe(cellIndex(level, 2, 0));
-    expect(playback.nextDestination).toBe(cellIndex(level, 4, 0));
+    expect(playback.nextPath).toEqual([cellIndex(level, 2, 0), cellIndex(level, 3, 0), cellIndex(level, 4, 0)]);
     playback.pushesShown = 1;
-    expect(playback.nextBoulder).toBe(cellIndex(level, 3, 0));
-    expect(playback.nextDestination).toBe(cellIndex(level, 4, 0));
+    expect(playback.nextPath).toEqual([cellIndex(level, 3, 0), cellIndex(level, 4, 0)]);
     playback.pushesShown = 2;
-    expect(playback.nextBoulder).toBe(cellIndex(level, 3, 2));
-    expect(playback.nextDestination).toBe(cellIndex(level, 4, 2));
+    expect(playback.nextPath).toEqual([cellIndex(level, 3, 2), cellIndex(level, 4, 2)]);
+    expect(playback.nextFillsTrap).toBe(false);
     playback.pushesShown = 3;
-    expect(playback.nextBoulder).toBeNull();
-    expect(playback.nextDestination).toBeNull();
+    expect(playback.nextPath).toEqual([]);
+  });
+
+  it("says whether the next push's boulder ends its run in a hole", () => {
+    const level = sketch("|@0.^|");
+    const steps: SolutionStep[] = [
+      { walk: [], push: "l" },
+      { walk: [], push: "l" },
+    ];
+    const playback = new SolutionPlayback(level, steps, new Map());
+    expect(playback.nextPath).toEqual([cellIndex(level, 2, 0), cellIndex(level, 3, 0), cellIndex(level, 4, 0)]);
+    expect(playback.nextFillsTrap).toBe(true);
   });
 });

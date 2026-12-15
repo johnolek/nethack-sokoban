@@ -28,8 +28,12 @@
     zoom: boolean;
     /** Set by the board: the level only fits with squares too small to tap */
     canZoom?: boolean;
-    /** Unflipped squares to outline */
-    highlights?: number[];
+    /** An unflipped square to outline, such as the boulder a hint names */
+    highlight?: number | null;
+    /** Unflipped squares a boulder will move through, to outline at the ends and join with an arrow */
+    pushPath?: number[];
+    /** Draws the push path in green */
+    pathFillsTrap?: boolean;
     /** Letters to draw on boulders, by unflipped square */
     letters?: Map<number, string> | null;
     /** Draws a line along a swiping finger's path */
@@ -38,7 +42,7 @@
     swipeTarget?: number | null;
   }
 
-  let { level, gameState, flip, drawing, role, sex, ontap, onswipe, pendingSwipe = $bindable(null), zoom, canZoom = $bindable(false), highlights = [], letters = null, showSwipeTrail = false, swipeTarget = null }: Props = $props();
+  let { level, gameState, flip, drawing, role, sex, ontap, onswipe, pendingSwipe = $bindable(null), zoom, canZoom = $bindable(false), highlight = null, pushPath = [], pathFillsTrap = false, letters = null, showSwipeTrail = false, swipeTarget = null }: Props = $props();
 
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -90,7 +94,8 @@
   let zoomed = $derived(zoom && fitCellWidth < minCellWidthPx);
   let cellWidth = $derived(zoomed ? minCellWidthPx : fitCellWidth);
   let boardWidth = $derived(columns * cellWidth);
-  let boardHeight = $derived((rows * cellWidth) / cellAspect);
+  let cellHeight = $derived(cellWidth / cellAspect);
+  let boardHeight = $derived(rows * cellHeight);
   let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const camera = new Tween({ x: 0, y: 0 });
 
@@ -107,7 +112,6 @@
     const heroIndex = squares.findIndex((square) => square.object === "hero");
     const heroColumn = heroIndex % columns;
     const heroRow = Math.floor(heroIndex / columns);
-    const cellHeight = cellWidth / cellAspect;
     return {
       x: axisOffset(areaWidth, boardWidth, (heroColumn + 0.5) * cellWidth),
       y: axisOffset(areaHeight, boardHeight, (heroRow + 0.5) * cellHeight),
@@ -144,6 +148,52 @@
 
   function asciiOf(square: Square) {
     return ASCII[square.object ?? square.ground];
+  }
+
+  let arrow = $derived(pushArrow(pushPath));
+
+  /** A line from the boulder's edge along its path, and a head centered on the last square */
+  function pushArrow(path: number[]): { line: string; head: string } | null {
+    if (path.length < 2) return null;
+    const centers = path.map(squareCenter);
+    const tipSquare = centers[centers.length - 1];
+    const towardTip = unitStep(centers[centers.length - 2], tipSquare);
+    const headLength = Math.min(cellWidth, cellHeight) / 2;
+    const tip = offset(tipSquare, towardTip, headLength / 2);
+    const base = offset(tipSquare, towardTip, -headLength / 2);
+    const across = { x: -towardTip.y, y: towardTip.x };
+    const start = edgeToward(centers[0], centers[1]);
+    const line = [start, ...centers.slice(1, -1), base];
+    const head = [tip, offset(base, across, headLength * 0.6), offset(base, across, -headLength * 0.6)];
+    return { line: pointList(line), head: pointList(head) };
+  }
+
+  function squareCenter(cell: number): Point {
+    const screenX = flipX(level, flip, cell % columns);
+    const screenY = flipY(level, flip, Math.floor(cell / columns));
+    return { x: (screenX + 0.5) * cellWidth, y: (screenY + 0.5) * cellHeight };
+  }
+
+  function unitStep(from: Point, to: Point): Point {
+    return { x: Math.sign(to.x - from.x), y: Math.sign(to.y - from.y) };
+  }
+
+  function offset(point: Point, direction: Point, distance: number): Point {
+    return { x: point.x + direction.x * distance, y: point.y + direction.y * distance };
+  }
+
+  function edgeToward(center: Point, next: Point): Point {
+    const direction = unitStep(center, next);
+    return { x: center.x + (direction.x * cellWidth) / 2, y: center.y + (direction.y * cellHeight) / 2 };
+  }
+
+  function pointList(points: Point[]): string {
+    return points.map((point) => `${point.x},${point.y}`).join(" ");
+  }
+
+  function isPathEnd(square: Square): boolean {
+    const cell = square.y * columns + square.x;
+    return cell === pushPath[0] || cell === pushPath[pushPath.length - 1];
   }
 
   function letterOn(square: Square): string | null {
@@ -211,6 +261,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
     class="board {drawing}"
+    class:fills-trap={pathFillsTrap}
     role="application"
     aria-label="Sokoban level {level.id}"
     style:--columns={columns}
@@ -227,7 +278,8 @@
         {@const letter = letterOn(square)}
         <span
           class="square {letter ? 'lettered' : ascii.color}"
-          class:highlighted={highlights.includes(square.y * columns + square.x)}
+          class:highlighted={square.y * columns + square.x === highlight}
+          class:path-end={isPathEnd(square)}
           class:swipe-target={square.y * columns + square.x === swipeTarget}
           data-x={square.x}
           data-y={square.y}>{letter ?? ascii.symbol}</span
@@ -235,7 +287,8 @@
       {:else}
         <span
           class="square"
-          class:highlighted={highlights.includes(square.y * columns + square.x)}
+          class:highlighted={square.y * columns + square.x === highlight}
+          class:path-end={isPathEnd(square)}
           class:swipe-target={square.y * columns + square.x === swipeTarget}
           data-x={square.x}
           data-y={square.y}
@@ -247,6 +300,12 @@
         </span>
       {/if}
     {/each}
+    {#if arrow}
+      <svg class="push-arrow" aria-hidden="true">
+        <polyline points={arrow.line} />
+        <polygon points={arrow.head} />
+      </svg>
+    {/if}
   </div>
   {#if trailShown}
     <svg class="trail" aria-hidden="true" out:fade={{ duration: reducedMotion ? 0 : TRAIL_FADE_MS }}>
@@ -340,6 +399,39 @@
       0 0 2px #000,
       0 0 3px #000;
     pointer-events: none;
+  }
+
+  .path-end {
+    outline: 2px solid var(--push);
+    outline-offset: -2px;
+  }
+
+  .fills-trap .path-end {
+    outline-color: var(--success);
+  }
+
+  .push-arrow {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    color: var(--push);
+  }
+
+  .fills-trap .push-arrow {
+    color: var(--success);
+  }
+
+  .push-arrow polyline {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: calc(var(--cell-width) * 0.12);
+    stroke-linejoin: round;
+  }
+
+  .push-arrow polygon {
+    fill: currentColor;
   }
 
   .highlighted {

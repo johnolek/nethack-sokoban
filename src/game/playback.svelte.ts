@@ -18,6 +18,8 @@ export class SolutionPlayback {
   readonly letters: Map<number, string>[];
   /** The letter of the boulder each push moves */
   readonly movedLetters: (string | null)[];
+  /** How many of each push's frames come before its boulder moves */
+  private readonly walkFrameCounts: number[];
   pushesShown = $state(0);
   playing = $state(false);
   speed = $state(1);
@@ -35,11 +37,13 @@ export class SolutionPlayback {
     let letters = startLetters;
     const shownLetters = [topLetters(letters)];
     const movedLetters: (string | null)[] = [];
+    const walkFrameCounts: number[] = [];
     for (const solutionStep of steps) {
       const pushFrames = [states[states.length - 1]];
       for (const direction of solutionStep.walk) {
         pushFrames.push(step(level, pushFrames[pushFrames.length - 1], direction).state);
       }
+      walkFrameCounts.push(pushFrames.length);
       const standing = pushFrames[pushFrames.length - 1];
       const result = step(level, standing, solutionStep.push);
       const move = DIRECTION_STEPS[solutionStep.push];
@@ -57,6 +61,7 @@ export class SolutionPlayback {
     this.frames = frames;
     this.letters = shownLetters;
     this.movedLetters = movedLetters;
+    this.walkFrameCounts = walkFrameCounts;
   }
 
   get pushCount(): number {
@@ -67,17 +72,35 @@ export class SolutionPlayback {
     return this.pushesShown >= this.pushCount;
   }
 
-  get nextBoulder(): number | null {
-    if (this.atEnd) return null;
-    return this.states[this.pushesShown + 1].lastPushFrom;
+  /** Pushes whose boulder has moved on the board as drawn, mid-animation included */
+  get pushesMoved(): number {
+    if (!this.animating) return this.pushesShown;
+    const frame = Math.floor(this.progress.current);
+    if (frame < this.walkFrameCounts[this.pushesShown]) return this.pushesShown;
+    return this.pushesShown + 1;
   }
 
-  /** Where the next push's boulder stops after the pushes in a row that move it */
-  get nextDestination(): number | null {
-    if (this.atEnd) return null;
-    let push = this.pushesShown + 1;
+  /** Squares the next push's boulder moves through, until a push moves a different boulder */
+  get nextPath(): number[] {
+    if (this.pushesMoved >= this.pushCount) return [];
+    const firstPush = this.pushesMoved + 1;
+    const path = [this.states[firstPush].lastPushFrom!];
+    for (let push = firstPush; push <= this.nextRunEnd(); push++) path.push(this.states[push].lastPushTo!);
+    return path;
+  }
+
+  /** Whether the next push's boulder ends up in a hole or pit */
+  get nextFillsTrap(): boolean {
+    if (this.pushesMoved >= this.pushCount) return false;
+    const end = this.states[this.nextRunEnd()];
+    return !end.boulders.has(end.lastPushTo!);
+  }
+
+  /** The last push before one that moves a different boulder */
+  private nextRunEnd(): number {
+    let push = this.pushesMoved + 1;
     while (push < this.pushCount && this.states[push + 1].lastPushFrom === this.states[push].lastPushTo) push++;
-    return this.states[push].lastPushTo;
+    return push;
   }
 
   /** The board as drawn, partway through the current push's frames */

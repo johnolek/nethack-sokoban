@@ -160,7 +160,6 @@
   let message = $derived(messageFor(attempt.lastEvent));
   let hopeless = $derived(isHopeless(level, attempt.current));
   let shownHint = $derived(!activeRun && hint?.stateCount === attempt.states.length ? hint.push : null);
-  let highlights = $derived(boardHighlights());
   let shownNoHint = $derived(!activeRun && noHint?.stateCount === attempt.states.length ? noHint : null);
   let trapName = $derived(level.traps.some((trap) => trap.kind === "pit") ? "pit" : "hole");
   // The board count where the level first became unsolvable, to undo back past it
@@ -338,17 +337,6 @@
   /** A full run has no undo */
   function undo(): void {
     if (!activeRun) attempt.undo();
-  }
-
-  function boardHighlights(): number[] {
-    if (playback) return showNextMove ? nextMoveSquares(playback) : [];
-    if (shownHint) return [shownHint.boulder];
-    return [];
-  }
-
-  function nextMoveSquares(playback: SolutionPlayback): number[] {
-    const squares = [playback.nextBoulder, playback.nextDestination];
-    return squares.filter((square) => square !== null);
   }
 
   function toggleNextMove(): void {
@@ -764,7 +752,9 @@
       bind:pendingSwipe
       {zoom}
       bind:canZoom
-      {highlights}
+      highlight={playback ? null : (shownHint?.boulder ?? null)}
+      pushPath={playback && showNextMove ? playback.nextPath : []}
+      pathFillsTrap={playback?.nextFillsTrap ?? false}
       letters={playback && showLetters ? playback.shownLetters : null}
       {showSwipeTrail}
       {swipeTarget}
