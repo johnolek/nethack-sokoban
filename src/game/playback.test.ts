@@ -7,14 +7,28 @@ import { SOLUTIONS, solutionSteps, type SolutionStep } from "./solution";
 import { sketch } from "../solver/spec-helpers";
 
 describe("SolutionPlayback", () => {
-  it("ends on a solved board and steps back one push at a time", () => {
+  it("ends on a solved board", () => {
     const level = findLevel("2a")!;
     const playback = new SolutionPlayback(level, solutionSteps(level, SOLUTIONS["2a"]), wikiLetters(level, SOLUTIONS["2a"]));
     expect(isSolved(playback.states[playback.pushCount])).toBe(true);
-    playback.pushesShown = 2;
-    playback.back();
-    expect(playback.pushesShown).toBe(1);
-    expect(playback.shownState).toBe(playback.states[1]);
+  });
+
+  it("steps back to before the pushes that moved the last boulder", () => {
+    const level = sketch("|@0...|", "|.....|", "|..0..|");
+    const steps: SolutionStep[] = [
+      { walk: [], push: "l" },
+      { walk: [], push: "l" },
+      { walk: ["h", "j", "j"], push: "l" },
+    ];
+    const playback = new SolutionPlayback(level, steps, new Map());
+    playback.pushesShown = 3;
+    playback.backMove();
+    expect(playback.pushesShown).toBe(2);
+    playback.backMove();
+    expect(playback.pushesShown).toBe(0);
+    playback.pushesShown = 1;
+    playback.backMove();
+    expect(playback.pushesShown).toBe(0);
   });
 
   it("traces the next push's boulder through the pushes in a row that move it", () => {

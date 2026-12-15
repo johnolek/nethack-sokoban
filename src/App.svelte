@@ -394,11 +394,6 @@
     action();
   }
 
-  function stepSolution(playback: SolutionPlayback, forward: boolean): void {
-    playback.pause();
-    if (forward) playback.forward();
-    else playback.back();
-  }
 
   $effect(() => {
     void attempt.states.length;
@@ -474,8 +469,8 @@
   }
 
   function handlePlaybackKey(playback: SolutionPlayback, event: KeyboardEvent): void {
-    if (event.key === "ArrowLeft" || event.key === "h") stepSolution(playback, false);
-    else if (event.key === "ArrowRight" || event.key === "l") stepSolution(playback, true);
+    if (event.key === "ArrowLeft" || event.key === "h") playback.backMove();
+    else if (event.key === "ArrowRight" || event.key === "l") playback.forwardMove();
     else if (event.key === " ") togglePlayback(playback);
     else return;
     event.preventDefault();
@@ -777,7 +772,7 @@
           {/each}
         </select>
         <div class="group" role="group" aria-label="Solution playback">
-          <button type="button" class="action" aria-label="Back one push" onclick={() => stepSolution(playback, false)}>
+          <button type="button" class="action" aria-label="Undo the last boulder move" onclick={() => playback.backMove()}>
             <IconPlayerTrackPrev size={20} />
           </button>
           <button type="button" class="action" onclick={() => togglePlayback(playback)}>
@@ -787,7 +782,7 @@
               <IconPlayerPlay size={20} /> Play
             {/if}
           </button>
-          <button type="button" class="action" aria-label="Forward one push" onclick={() => stepSolution(playback, true)}>
+          <button type="button" class="action" aria-label="Play the next boulder move" onclick={() => playback.forwardMove()}>
             <IconPlayerTrackNext size={20} />
           </button>
         </div>

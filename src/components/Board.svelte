@@ -9,6 +9,7 @@
   import type { Drawing, Role, Sex } from "../game/storage";
   import { swipeAlong, type Point, type Swipe } from "../game/swipe";
   import { glyphTile, TILE_COUNT, tilePosition } from "../game/tiles";
+  import { pushArrow } from "./push-arrow";
 
   interface Props {
     level: Level;
@@ -150,41 +151,18 @@
     return ASCII[square.object ?? square.ground];
   }
 
-  let arrow = $derived(pushArrow(pushPath));
+  let arrow = $derived(pushArrowPoints(pushPath));
 
-  /** A line from the boulder's edge along its path, and a head centered on the last square */
-  function pushArrow(path: number[]): { line: string; head: string } | null {
-    if (path.length < 2) return null;
-    const centers = path.map(squareCenter);
-    const tipSquare = centers[centers.length - 1];
-    const towardTip = unitStep(centers[centers.length - 2], tipSquare);
-    const headLength = Math.min(cellWidth, cellHeight) / 2;
-    const tip = offset(tipSquare, towardTip, headLength / 2);
-    const base = offset(tipSquare, towardTip, -headLength / 2);
-    const across = { x: -towardTip.y, y: towardTip.x };
-    const start = edgeToward(centers[0], centers[1]);
-    const line = [start, ...centers.slice(1, -1), base];
-    const head = [tip, offset(base, across, headLength * 0.6), offset(base, across, -headLength * 0.6)];
-    return { line: pointList(line), head: pointList(head) };
+  function pushArrowPoints(path: number[]): { line: string; head: string } | null {
+    const arrow = pushArrow(path.map(squareCenter), cellWidth, cellHeight);
+    if (!arrow) return null;
+    return { line: pointList(arrow.line), head: pointList(arrow.head) };
   }
 
   function squareCenter(cell: number): Point {
     const screenX = flipX(level, flip, cell % columns);
     const screenY = flipY(level, flip, Math.floor(cell / columns));
     return { x: (screenX + 0.5) * cellWidth, y: (screenY + 0.5) * cellHeight };
-  }
-
-  function unitStep(from: Point, to: Point): Point {
-    return { x: Math.sign(to.x - from.x), y: Math.sign(to.y - from.y) };
-  }
-
-  function offset(point: Point, direction: Point, distance: number): Point {
-    return { x: point.x + direction.x * distance, y: point.y + direction.y * distance };
-  }
-
-  function edgeToward(center: Point, next: Point): Point {
-    const direction = unitStep(center, next);
-    return { x: center.x + (direction.x * cellWidth) / 2, y: center.y + (direction.y * cellHeight) / 2 };
   }
 
   function pointList(points: Point[]): string {
@@ -211,7 +189,7 @@
   /** The finger's path, measured from the board area's corner. The fading trail still draws it after the lift. */
   let swipePath: Point[] = $state.raw([]);
   let trailShown = $state(false);
-  let trailPoints = $derived(swipePath.map((point) => `${point.x},${point.y}`).join(" "));
+  let trailPoints = $derived(pointList(swipePath));
 
   function startSwipe(event: PointerEvent): void {
     // A mouse drag stays a click

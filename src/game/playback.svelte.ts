@@ -85,22 +85,33 @@ export class SolutionPlayback {
     if (this.pushesMoved >= this.pushCount) return [];
     const firstPush = this.pushesMoved + 1;
     const path = [this.states[firstPush].lastPushFrom!];
-    for (let push = firstPush; push <= this.nextRunEnd(); push++) path.push(this.states[push].lastPushTo!);
+    for (let push = firstPush; push <= this.moveEnd(firstPush); push++) path.push(this.states[push].lastPushTo!);
     return path;
   }
 
   /** Whether the next push's boulder ends up in a hole or pit */
   get nextFillsTrap(): boolean {
     if (this.pushesMoved >= this.pushCount) return false;
-    const end = this.states[this.nextRunEnd()];
+    const end = this.states[this.moveEnd(this.pushesMoved + 1)];
     return !end.boulders.has(end.lastPushTo!);
   }
 
   /** The last push before one that moves a different boulder */
-  private nextRunEnd(): number {
-    let push = this.pushesMoved + 1;
-    while (push < this.pushCount && this.states[push + 1].lastPushFrom === this.states[push].lastPushTo) push++;
-    return push;
+  private moveEnd(push: number): number {
+    let last = push;
+    while (last < this.pushCount && this.movesSameBoulder(last, last + 1)) last++;
+    return last;
+  }
+
+  /** The first push after one that moves a different boulder */
+  private moveStart(push: number): number {
+    let first = push;
+    while (first > 1 && this.movesSameBoulder(first - 1, first)) first--;
+    return first;
+  }
+
+  private movesSameBoulder(push: number, nextPush: number): boolean {
+    return this.states[nextPush].lastPushFrom === this.states[push].lastPushTo;
   }
 
   /** The board as drawn, partway through the current push's frames */
@@ -128,7 +139,22 @@ export class SolutionPlayback {
     return result;
   }
 
-  async forward(): Promise<void> {
+  /** Plays the pushes that move the next boulder. Mid-move, finishes that move at once first. */
+  async forwardMove(): Promise<void> {
+    if (this.animating) this.skipTo(this.moveEnd(this.pushesShown + 1));
+    if (this.atEnd) return;
+    await this.play(this.moveEnd(this.pushesShown + 1));
+  }
+
+  /** Goes back to before the pushes that moved the last boulder, or the one moving now */
+  backMove(): void {
+    this.pause();
+    const lastPush = this.animating ? this.pushesShown + 1 : this.pushesShown;
+    if (lastPush === 0) return;
+    this.skipTo(this.moveStart(lastPush) - 1);
+  }
+
+  private async forward(): Promise<void> {
     if (this.animating) this.finishStep();
     if (this.atEnd) return;
     const generation = ++this.generation;
@@ -142,20 +168,11 @@ export class SolutionPlayback {
     this.finishStep();
   }
 
-  back(): void {
-    this.pause();
-    if (this.animating) {
-      this.cancelStep();
-      return;
-    }
-    this.pushesShown = Math.max(0, this.pushesShown - 1);
-  }
-
-  async play(): Promise<void> {
+  async play(lastPush = this.pushCount): Promise<void> {
     if (this.atEnd) this.pushesShown = 0;
     const session = ++this.playSession;
     this.playing = true;
-    while (this.playing && session === this.playSession && !this.atEnd) {
+    while (this.playing && session === this.playSession && this.pushesShown < lastPush) {
       await this.forward();
     }
     if (session === this.playSession) this.playing = false;
@@ -171,8 +188,9 @@ export class SolutionPlayback {
     this.pushesShown += 1;
   }
 
-  private cancelStep(): void {
+  private skipTo(pushesShown: number): void {
     this.generation++;
     this.animating = false;
+    this.pushesShown = pushesShown;
   }
 }
