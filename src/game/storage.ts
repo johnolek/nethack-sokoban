@@ -40,7 +40,7 @@ const RUN_KEY = "sokoban.run";
 const ROLE_KEY = "sokoban.role";
 const ZOOM_KEY = "sokoban.zoom";
 const LETTERS_KEY = "sokoban.letters";
-const LAST_PUSH_KEY = "sokoban.lastPush";
+const NEXT_MOVE_KEY = "sokoban.nextMove";
 const SWIPE_TRAIL_KEY = "sokoban.swipeTrail";
 const SEX_KEY = "sokoban.sex";
 
@@ -107,13 +107,12 @@ export function saveLetters(letters: boolean): void {
   localStorage.setItem(LETTERS_KEY, letters ? "on" : "off");
 }
 
-/** On unless turned off, as chess boards show the last move */
-export function loadLastPush(): boolean {
-  return localStorage.getItem(LAST_PUSH_KEY) !== "off";
+export function loadNextMove(): boolean {
+  return localStorage.getItem(NEXT_MOVE_KEY) !== "off";
 }
 
-export function saveLastPush(lastPush: boolean): void {
-  localStorage.setItem(LAST_PUSH_KEY, lastPush ? "on" : "off");
+export function saveNextMove(nextMove: boolean): void {
+  localStorage.setItem(NEXT_MOVE_KEY, nextMove ? "on" : "off");
 }
 
 /** On unless turned off, so a first swipe shows it was seen */

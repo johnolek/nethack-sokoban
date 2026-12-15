@@ -53,7 +53,7 @@
     loadSex,
     loadZoom,
     loadLetters,
-    loadLastPush,
+    loadNextMove,
     loadSwipeTrail,
     saveAttempt,
     saveDrawing,
@@ -62,7 +62,7 @@
     saveSex,
     saveZoom,
     saveLetters,
-    saveLastPush,
+    saveNextMove,
     saveSwipeTrail,
     type Drawing,
     type Role,
@@ -134,7 +134,7 @@
     choice ? new SolutionPlayback(practiceLevel, choice.steps, wikiLetters(practiceLevel, SOLUTIONS[practiceLevel.id])) : null,
   );
   let showLetters = $state(loadLetters());
-  let showLastPush = $state(loadLastPush());
+  let showNextMove = $state(loadNextMove());
   let showSwipeTrail = $state(loadSwipeTrail());
   let pendingSwipe: Swipe | null = $state(null);
   let pendingDirection = $derived(pendingSwipe === "circle" ? null : pendingSwipe);
@@ -160,6 +160,7 @@
   let message = $derived(messageFor(attempt.lastEvent));
   let hopeless = $derived(isHopeless(level, attempt.current));
   let shownHint = $derived(!activeRun && hint?.stateCount === attempt.states.length ? hint.push : null);
+  let highlights = $derived(boardHighlights());
   let shownNoHint = $derived(!activeRun && noHint?.stateCount === attempt.states.length ? noHint : null);
   let trapName = $derived(level.traps.some((trap) => trap.kind === "pit") ? "pit" : "hole");
   // The board count where the level first became unsolvable, to undo back past it
@@ -339,9 +340,20 @@
     if (!activeRun) attempt.undo();
   }
 
-  function toggleLastPush(): void {
-    showLastPush = !showLastPush;
-    saveLastPush(showLastPush);
+  function boardHighlights(): number[] {
+    if (playback) return showNextMove ? nextMoveSquares(playback) : [];
+    if (shownHint) return [shownHint.boulder];
+    return [];
+  }
+
+  function nextMoveSquares(playback: SolutionPlayback): number[] {
+    const squares = [playback.nextBoulder, playback.nextDestination];
+    return squares.filter((square) => square !== null);
+  }
+
+  function toggleNextMove(): void {
+    showNextMove = !showNextMove;
+    saveNextMove(showNextMove);
   }
 
   function toggleSwipeTrail(): void {
@@ -513,7 +525,6 @@
     <button type="button" aria-pressed={drawing === "tiles"} onclick={() => chooseDrawing("tiles")}>Tiles</button>
     <button type="button" aria-pressed={drawing === "ascii"} onclick={() => chooseDrawing("ascii")}>ASCII</button>
   </div>
-  <button type="button" aria-pressed={showLastPush} onclick={toggleLastPush}>Last push</button>
   <button
     type="button"
     class="swipe-trail-toggle"
@@ -753,9 +764,8 @@
       bind:pendingSwipe
       {zoom}
       bind:canZoom
-      highlight={playback ? null : (shownHint?.boulder ?? null)}
+      {highlights}
       letters={playback && showLetters ? playback.shownLetters : null}
-      {showLastPush}
       {showSwipeTrail}
       {swipeTarget}
     />
@@ -792,6 +802,7 @@
           </button>
         </div>
         <button type="button" class="action" aria-pressed={showLetters} onclick={toggleLetters}>Letters</button>
+        <button type="button" class="action" aria-pressed={showNextMove} onclick={toggleNextMove}>Next move</button>
         {#if choice}
           <button type="button" class="action" onclick={() => playFromHere(playback, choice)}>Play from here</button>
         {/if}

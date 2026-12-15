@@ -67,6 +67,19 @@ export class SolutionPlayback {
     return this.pushesShown >= this.pushCount;
   }
 
+  get nextBoulder(): number | null {
+    if (this.atEnd) return null;
+    return this.states[this.pushesShown + 1].lastPushFrom;
+  }
+
+  /** Where the next push's boulder stops after the pushes in a row that move it */
+  get nextDestination(): number | null {
+    if (this.atEnd) return null;
+    let push = this.pushesShown + 1;
+    while (push < this.pushCount && this.states[push + 1].lastPushFrom === this.states[push].lastPushTo) push++;
+    return this.states[push].lastPushTo;
+  }
+
   /** The board as drawn, partway through the current push's frames */
   get shownState(): GameState {
     const before = this.states[this.pushesShown];

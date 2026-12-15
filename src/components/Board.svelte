@@ -28,19 +28,17 @@
     zoom: boolean;
     /** Set by the board: the level only fits with squares too small to tap */
     canZoom?: boolean;
-    /** An unflipped square to outline, such as the boulder a hint names */
-    highlight?: number | null;
+    /** Unflipped squares to outline */
+    highlights?: number[];
     /** Letters to draw on boulders, by unflipped square */
     letters?: Map<number, string> | null;
-    /** Tints the squares the last pushed boulder moved from and to */
-    showLastPush?: boolean;
     /** Draws a line along a swiping finger's path */
     showSwipeTrail?: boolean;
     /** An unflipped square to outline: where a pending swipe would step */
     swipeTarget?: number | null;
   }
 
-  let { level, gameState, flip, drawing, role, sex, ontap, onswipe, pendingSwipe = $bindable(null), zoom, canZoom = $bindable(false), highlight = null, letters = null, showLastPush = false, showSwipeTrail = false, swipeTarget = null }: Props = $props();
+  let { level, gameState, flip, drawing, role, sex, ontap, onswipe, pendingSwipe = $bindable(null), zoom, canZoom = $bindable(false), highlights = [], letters = null, showSwipeTrail = false, swipeTarget = null }: Props = $props();
 
 
   const ASCII: Record<Glyph, { symbol: string; color: string }> = {
@@ -148,11 +146,6 @@
     return ASCII[square.object ?? square.ground];
   }
 
-  function isLastPush(square: Square): boolean {
-    const cell = square.y * columns + square.x;
-    return cell === gameState.lastPushFrom || cell === gameState.lastPushTo;
-  }
-
   function letterOn(square: Square): string | null {
     if (square.object !== "boulder" || !letters) return null;
     return letters.get(square.y * columns + square.x) ?? null;
@@ -234,18 +227,16 @@
         {@const letter = letterOn(square)}
         <span
           class="square {letter ? 'lettered' : ascii.color}"
-          class:highlighted={square.y * columns + square.x === highlight}
+          class:highlighted={highlights.includes(square.y * columns + square.x)}
           class:swipe-target={square.y * columns + square.x === swipeTarget}
-          class:last-push={showLastPush && isLastPush(square)}
           data-x={square.x}
           data-y={square.y}>{letter ?? ascii.symbol}</span
         >
       {:else}
         <span
           class="square"
-          class:highlighted={square.y * columns + square.x === highlight}
+          class:highlighted={highlights.includes(square.y * columns + square.x)}
           class:swipe-target={square.y * columns + square.x === swipeTarget}
-          class:last-push={showLastPush && isLastPush(square)}
           data-x={square.x}
           data-y={square.y}
           style={tileBackground(square)}
@@ -349,11 +340,6 @@
       0 0 2px #000,
       0 0 3px #000;
     pointer-events: none;
-  }
-
-  /* An inset shadow tints over a tile's image and under an ASCII symbol */
-  .last-push {
-    box-shadow: inset 0 0 0 100vmax rgb(244 211 94 / 0.28);
   }
 
   .highlighted {
